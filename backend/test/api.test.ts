@@ -1,0 +1,207 @@
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/api/app.js";
+import { createTestDb, createUser, ORIGIN, TEST_DB, type TestDb } from "./helpers.js";
+
+const PASSWORD = "senha-de-teste-123";
+
+describe.skipIf(!TEST_DB)("API local", () => {
+  let t: TestDb;
+  let app: FastifyInstance;
+
+  async function signIn(username: string) {
+    const res = await app.inject({ method: "POST", url: "/api/v1/session", headers: { origin: ORIGIN }, payload: { username, password: PASSWORD } });
+    expect(res.statusCode).toBe(200);
+    const cookie = String(res.headers["set-cookie"]).split(";")[0] as string;
+    return { cookie, csrf: res.json().csrfToken as string, setCookie: String(res.headers["set-cookie"]) };
+  }
+  const get = (url: string, cookie: string) => app.inject({ method: "GET", url, headers: { cookie } });
+  const post = (url: string, s: { cookie: string; csrf: string }, payload: unknown = {}, headers: Record<string, string> = {}) =>
+    app.inject({ method: "POST", url, headers: { cookie: s.cookie, "x-csrf-token": s.csrf, origin: ORIGIN, ...headers }, payload: payload as object });
+
+  beforeAll(async () => {
+    t = await createTestDb();
+    app = await buildApp({ db: t.db, cfg: t.cfg, oltId: t.oltId });
+    await createUser(t.db, "leitor", "viewer");
+    await createUser(t.db, "operador", "operator");
+    await createUser(t.db, "chefe", "admin");
+  });
+  afterAll(async () => {
+    await app.close();
+    await t.drop();
+  });
+
+  describe("sessão", () => {
+    it("exige sessão em todas as rotas de dados", async () => {
+      for (const url of ["/dashboard", "/pons", "/onus", "/discoveries", "/alarms", "/uplinks", "/operations", "/system", "/session"])
+        expect((await app.inject({ method: "GET", url: `/api/v1${url}` })).statusCode, url).toBe(401);
+    });
+
+    it("login devolve cookie HttpOnly, Secure e SameSite=Strict e guarda só o hash do token", async () => {
+      const s = await signIn("leitor");
+      expect(s.setCookie).toMatch(/HttpOnly/i);
+      expect(s.setCookie).toMatch(/Secure/i);
+      expect(s.setCookie).toMatch(/SameSite=Strict/i);
+      const me = await get("/api/v1/session", s.cookie);
+      expect(me.json().user).toMatchObject({ name: "leitor", role: "viewer" });
+      const token = s.cookie.split("=")[1] as string;
+      const stored = await t.db.query("select encode(token_hash, 'base64') as h from sessions");
+      expect(stored.rows.some((r) => r.h.includes(token))).toBe(false);
+      const hash = (await t.db.query("select password_hash from users where username = 'leitor'")).rows[0].password_hash;
+      expect(hash).toMatch(/^\$argon2id\$/);
+    });
+
+    it("senha errada dá 401 com a mesma mensagem de usuário inexistente", async () => {
+      const bad = await app.inject({ method: "POST", url: "/api/v1/session", payload: { username: "chefe", password: "errada-errada" } });
+      const none = await app.inject({ method: "POST", url: "/api/v1/session", payload: { username: "ninguem", password: "errada-errada" } });
+      expect(bad.statusCode).toBe(401);
+      expect(none.statusCode).toBe(401);
+      expect(bad.json()).toEqual(none.json());
+    });
+
+    it("bloqueia o usuário depois do limite de tentativas falhas", async () => {
+      await createUser(t.db, "alvo", "viewer");
+      for (let i = 0; i < 3; i++) await app.inject({ method: "POST", url: "/api/v1/session", payload: { username: "alvo", password: "errada-errada" } });
+      const res = await app.inject({ method: "POST", url: "/api/v1/session", payload: { username: "alvo", password: PASSWORD } });
+      expect(res.statusCode).toBe(429);
+    });
+
+    it("sair revoga a sessão no servidor", async () => {
+      const s = await signIn("leitor");
+      const out = await app.inject({ method: "DELETE", url: "/api/v1/session", headers: { cookie: s.cookie, "x-csrf-token": s.csrf, origin: ORIGIN } });
+      expect(out.statusCode).toBe(204);
+      expect((await get("/api/v1/session", s.cookie)).statusCode).toBe(401);
+    });
+
+    it("usuário desativado perde o acesso mesmo com cookie válido", async () => {
+      await createUser(t.db, "exfunc", "operator");
+      const s = await signIn("exfunc");
+      await t.db.query("update users set disabled_at = now() where username = 'exfunc'");
+      expect((await get("/api/v1/dashboard", s.cookie)).statusCode).toBe(401);
+    });
+  });
+
+  describe("mutações", () => {
+    it("recusa mutação sem token CSRF ou de outra origem", async () => {
+      const s = await signIn("operador");
+      const noCsrf = await app.inject({ method: "POST", url: "/api/v1/alarms/alm_1/acknowledge", headers: { cookie: s.cookie, origin: ORIGIN } });
+      expect(noCsrf.statusCode).toBe(403);
+      expect(noCsrf.json().error.code).toBe("csrf");
+      const foreign = await post("/api/v1/alarms/alm_1/acknowledge", s, {}, { origin: "https://evil.example" });
+      expect(foreign.json().error.code).toBe("bad_origin");
+    });
+
+    it("visualizador tem mutações negadas no servidor e a negativa é auditada", async () => {
+      const s = await signIn("leitor");
+      for (const url of ["/alarms/alm_1/acknowledge", "/onus/onu_1/optics/refresh", "/operations"]) {
+        const res = await post(`/api/v1${url}`, s, { previewToken: "x" }, { "idempotency-key": "chave-0001" });
+        expect(res.statusCode, url).toBe(403);
+        expect(res.json().error.code).toBe("forbidden");
+      }
+      const audit = await t.db.query("select count(*)::int as n from audit_log where username = 'leitor' and outcome = 'denied'");
+      expect(audit.rows[0].n).toBe(3);
+    });
+
+    it("escritas na OLT ficam desabilitadas até para administrador", async () => {
+      const s = await signIn("chefe");
+      const res = await post("/api/v1/operations", s, { previewToken: "qualquer" }, { "idempotency-key": "chave-0002" });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("write_disabled");
+      expect((await t.db.query("select count(*)::int as n from operations")).rows[0].n).toBe(0);
+      expect((await t.db.query("select count(*)::int as n from jobs")).rows[0].n).toBe(0);
+    });
+
+    it("reconhecer alarme registra o operador e não o normaliza", async () => {
+      const id = (
+        await t.db.query(
+          "insert into alarms (olt_id, dedup_key, severity, source, scope, scope_label, type, type_label, evidence) values ($1, 'k1', 'major', 'teste', 'olt', 'OLT', 'T', 'Teste', 'e') returning id",
+          [t.oltId],
+        )
+      ).rows[0].id;
+      const res = await post(`/api/v1/alarms/alm_${id}/acknowledge`, await signIn("operador"));
+      expect(res.json()).toMatchObject({ acknowledgedBy: "operador", clearedAt: null });
+    });
+
+    it("coleta óptica sob demanda é recusada com o motivo enquanto a capacidade está desligada", async () => {
+      const pon = (await t.db.query("select id from pon_ports where number = 1")).rows[0].id;
+      const onu = (await t.db.query("insert into onus (olt_id, serial, model, pon_id, onu_number) values ($1, 'SYNT00000B01', 'ONU-B1', $2, 1) returning id", [t.oltId, pon])).rows[0].id;
+      const res = await post(`/api/v1/onus/onu_${onu}/optics/refresh`, await signIn("operador"));
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("capability_disabled");
+    });
+  });
+
+  describe("leituras", () => {
+    let cookie: string;
+    beforeAll(async () => {
+      cookie = (await signIn("leitor")).cookie;
+    });
+
+    it("sem coleta, o dashboard devolve null com motivo e nunca zero", async () => {
+      const d = (await get("/api/v1/dashboard", cookie)).json();
+      for (const key of ["inventory", "pendingDiscoveries", "cpu", "agentUptimeSeconds", "systemUptimeSeconds", "reachable"]) {
+        expect(d[key].value, key).toBeNull();
+        expect(d[key].quality, key).not.toBe("available");
+        expect(d[key].reason, key).toBeTruthy();
+      }
+      expect(d.onuState.quality).toBe("unsupported");
+      const pons = (await get("/api/v1/pons", cookie)).json().items;
+      expect(pons).toHaveLength(16);
+      expect(pons.every((p: { counts: { value: unknown } }) => p.counts.value === null)).toBe(true);
+    });
+
+    it("ONU sem leitura óptica devolve null com motivo; estado sem fonte fica desconhecido", async () => {
+      const page = (await get("/api/v1/onus?serial=synt00000b", cookie)).json();
+      expect(page.total).toBe(1);
+      const o = page.items[0];
+      expect(o).toMatchObject({ status: "unknown", profileId: null, opticalLevel: null });
+      expect(o.rxOnuDbm).toMatchObject({ value: null });
+      expect(o.rxOnuDbm.reason).toBeTruthy();
+      expect(o.statusQuality).not.toBe("available");
+    });
+
+    it("leitura que falhou depois de uma válida mostra null com o horário da última amostra", async () => {
+      await t.db.query("insert into capabilities (olt_id, id, label, kind, state) values ($1, 'optics', 'Óptica', 'read', 'verified')", [t.oltId]);
+      await t.db.query("update onus set rx_onu_dbm = -20.5, rx_olt_dbm = -22.1, optics_at = now() - interval '1 minute', optics_source = 'teste' where serial = 'SYNT00000B01'");
+      let o = (await get("/api/v1/onus?serial=SYNT00000B01", cookie)).json().items[0];
+      expect(o.rxOnuDbm).toMatchObject({ value: -20.5, quality: "available" });
+      expect(o.txOnuDbm).toMatchObject({ value: null, quality: "unsupported" });
+      expect(o.opticalLevel).toBe("ok");
+      await t.db.query("update onus set optics_error = 'Timeout aguardando resposta da OLT.' where serial = 'SYNT00000B01'");
+      o = (await get("/api/v1/onus?serial=SYNT00000B01", cookie)).json().items[0];
+      expect(o.rxOnuDbm).toMatchObject({ value: null, quality: "unavailable", reason: "Timeout aguardando resposta da OLT." });
+      expect(o.rxOnuDbm.lastValidAt).toBeTruthy();
+      await t.db.query("update onus set optics_error = null, optics_at = now() - interval '3 hours' where serial = 'SYNT00000B01'");
+      o = (await get("/api/v1/onus?serial=SYNT00000B01", cookie)).json().items[0];
+      expect(o.rxOnuDbm).toMatchObject({ value: -20.5, quality: "stale" });
+    });
+
+    it("tráfego: taxa pelo delta de 64 bits, com reinício de contador como lacuna", async () => {
+      const u = (await t.db.query("insert into uplinks (olt_id, name, physical_port, if_match, if_index, speed_bps) values ($1, 'XGE 1', 'porta 1', 'xge0/1', 17, 10000000000) returning id", [t.oltId])).rows[0].id;
+      await t.db.query("insert into collectors (olt_id, id, label, source, interval_s, enabled) values ($1, 'uplink', 'Uplink', 'SNMP IF-MIB', 30, true)", [t.oltId]);
+      const base = 18_000_000_000_000_000_000n;
+      const t0 = Math.floor(Date.now() / 30_000) * 30_000 - 5 * 30_000;
+      const counters = [base, base + 3_750_000n, base + 7_500_000n, 1000n, 1000n + 37_500_000n];
+      for (const [i, c] of counters.entries())
+        await t.db.query("insert into traffic_samples (uplink_id, t, if_index, in_octets, out_octets) values ($1, $2, 17, $3, $3)", [u, new Date(t0 + i * 30_000), c.toString()]);
+      const url = `/api/v1/uplinks/upl_${u}/traffic?from=${new Date(t0 - 1000).toISOString()}&to=${new Date(t0 + 200_000).toISOString()}`;
+      const h = (await get(url, cookie)).json();
+      expect(h.points.map((p: { rxBps: number | null }) => p.rxBps)).toEqual([null, 1_000_000, 1_000_000, null, 10_000_000]);
+      expect(h.points[3].gapReason).toBe("Redução ou reinício de contador");
+      expect(h.speedBps).toBe(10_000_000_000);
+    });
+
+    it("valida intervalo de datas e identificadores", async () => {
+      const u = (await t.db.query("select id from uplinks limit 1")).rows[0].id;
+      expect((await get(`/api/v1/uplinks/upl_${u}/traffic?from=ontem&to=hoje`, cookie)).statusCode).toBe(400);
+      expect((await get(`/api/v1/uplinks/upl_${u}/traffic?from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z`, cookie)).json().error.code).toBe("range_too_long");
+      expect((await get("/api/v1/onus/1%20or%201=1", cookie)).statusCode).toBe(404);
+      expect((await get("/api/v1/onus?pageSize=5000", cookie)).statusCode).toBe(400);
+    });
+
+    it("configuração informa modo real, somente leitura", async () => {
+      const s = (await get("/api/v1/system", cookie)).json();
+      expect(s).toMatchObject({ mode: "real", writeMode: "read_only" });
+    });
+  });
+});

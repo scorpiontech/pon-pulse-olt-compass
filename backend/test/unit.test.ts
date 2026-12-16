@@ -1,0 +1,100 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { bucketRates } from "../src/api/app.js";
+import { loadApiConfig, loadWorkerConfig, parseUplinks } from "../src/config.js";
+import { decodeValue } from "../src/driver/snmp.js";
+import { anonymize } from "../src/tools/anonymize.js";
+import { capabilitiesFor } from "../src/worker/capabilities.js";
+import { OltQueue } from "../src/worker/queue.js";
+import { nextDelayS } from "../src/worker/scheduler.js";
+
+const root = path.resolve(import.meta.dirname, "../..");
+
+describe.skipIf(!existsSync(path.join(root, "src/lib/olt/types.ts")))("contrato", () => {
+  it("o contrato do backend é idêntico ao do frontend (rode scripts/sync-contract.sh)", () => {
+    const read = (p: string) => readFileSync(path.join(root, p), "utf8");
+    expect(read("backend/src/contract/types.ts")).toBe(read("src/lib/olt/types.ts"));
+    expect(read("backend/src/contract/traffic.ts")).toBe(read("src/lib/olt/traffic.ts").replace('from "./types";', 'from "./types.js";'));
+  });
+});
+
+describe("fila da OLT", () => {
+  it("pedido de operador passa à frente do lote sem interromper a tarefa em voo", async () => {
+    const q = new OltQueue();
+    const order: string[] = [];
+    let release!: () => void;
+    const first = q.push("low", () => new Promise<void>((r) => (release = () => (order.push("lote 1 fim"), r()))));
+    const second = q.push("low", async () => void order.push("lote 2"));
+    const urgent = q.push("high", async () => void order.push("pedido"));
+    order.push("pedido enfileirado");
+    release();
+    await Promise.all([first, second, urgent]);
+    expect(order).toEqual(["pedido enfileirado", "lote 1 fim", "pedido", "lote 2"]);
+  });
+
+  it("uma tarefa que falha não trava a fila", async () => {
+    const q = new OltQueue();
+    await expect(q.push("low", async () => Promise.reject(new Error("x")))).rejects.toThrow("x");
+    expect(await q.push("low", async () => 7)).toBe(7);
+  });
+});
+
+describe("recuo dos coletores", () => {
+  it("dobra a espera a cada falha, até 15 minutos", () => {
+    expect(nextDelayS(60, 0)).toBe(60);
+    expect(nextDelayS(60, 1)).toBe(120);
+    expect(nextDelayS(60, 3)).toBe(480);
+    expect(nextDelayS(60, 10)).toBe(900);
+  });
+});
+
+describe("agrupamento de tráfego", () => {
+  const p = (min: number, rx: number | null, gap: string | null = null) => ({ t: new Date(Date.UTC(2026, 0, 1, 0, min)).toISOString(), rxBps: rx, txBps: rx, gapReason: gap });
+  it("faz a média só das amostras válidas e mantém lacuna como null", () => {
+    const out = bucketRates([p(0, 100), p(1, 300), p(5, null, "Redução ou reinício de contador"), p(16, 50)], 300_000);
+    expect(out.map((x) => x.rxBps)).toEqual([200, null, null, 50]);
+    expect(out[1]?.gapReason).toBe("Redução ou reinício de contador");
+    expect(out[2]?.gapReason).toBe("Amostras ausentes");
+  });
+});
+
+describe("SNMP", () => {
+  it("Counter64 vira bigint sem perder precisão", () => {
+    expect(decodeValue({ type: 70, value: Buffer.from("f9ccd8a1c5080000", "hex") })).toBe(18_000_000_000_000_000_000n);
+    expect(decodeValue({ type: 129, value: null })).toBeNull();
+  });
+});
+
+describe("configuração", () => {
+  const base = { DATABASE_URL: "postgres://x", OLT_HOST: "192.0.2.10", SNMP_USER: "ro", SNMP_AUTH_KEY: "12345678", SNMP_PRIV_KEY: "12345678" };
+  it("leituras por Telnet e CPU começam desligadas; escritas nunca são habilitadas", () => {
+    const cfg = loadWorkerConfig(base);
+    expect(cfg).toMatchObject({ CAP_INVENTORY: false, CAP_OPTICS: false, CAP_CPU: false, CAP_UPLINK: true });
+    const caps = capabilitiesFor(loadWorkerConfig({ ...base, CAP_INVENTORY: "true", CAP_OPTICS: "true", OLT_TELNET_USER: "u", OLT_TELNET_PASSWORD: "p" }));
+    expect(caps.filter((c) => c.kind === "write").every((c) => c.state === "disabled" && c.reason)).toBe(true);
+    expect(caps.find((c) => c.id === "onu_state")?.state).toBe("unverified");
+  });
+  it("exige SNMPv3 authPriv completo e credenciais para o que estiver ligado", () => {
+    expect(() => loadWorkerConfig({ ...base, SNMP_PRIV_KEY: "" })).toThrow(/authPriv/);
+    expect(() => loadWorkerConfig({ ...base, CAP_INVENTORY: "true" })).toThrow(/Telnet/);
+    expect(() => loadWorkerConfig({ ...base, CAP_CPU: "true" })).toThrow(/SNMP_CPU_OID/);
+    expect(() => loadApiConfig({ DATABASE_URL: "postgres://x" })).toThrow(/PUBLIC_ORIGIN/);
+  });
+  it("interpreta o mapeamento de uplinks", () => {
+    expect(parseUplinks("XGE 1=xge0/1|Uplink 10G porta 1; GE 1=ge0/1")).toEqual([
+      { name: "XGE 1", ifMatch: "xge0/1", physicalPort: "Uplink 10G porta 1" },
+      { name: "GE 1", ifMatch: "ge0/1", physicalPort: "GE 1" },
+    ]);
+    expect(() => parseUplinks("sem-igual")).toThrow();
+  });
+});
+
+describe("anonimização de capturas", () => {
+  it("troca seriais, MACs e IPs mantendo o formato", () => {
+    const out = anonymize("1 3 1 ONU-B1 FHTT1234ABCD 00:1A:2B:3C:4D:5E 10.20.30.40");
+    expect(out).not.toMatch(/FHTT1234ABCD|00:1A:2B|10\.20\.30\.40/);
+    expect(out).toMatch(/^1 3 1 ONU-B1 ANON[0-9A-F]{8} /);
+    expect(anonymize("x FHTT1234ABCD")).toBe(anonymize("x FHTT1234ABCD"));
+  });
+});

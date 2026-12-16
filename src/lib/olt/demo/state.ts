@@ -294,7 +294,7 @@ function finishedOp(
 ): void {
   s.seq.op += 1;
   const start = now - agoMin * 60_000;
-  const profile = { id: onu.profileId, name: onu.profileName, version: onu.profileVersion };
+  const profile = onu.profileId && onu.profileName && onu.profileVersion ? { id: onu.profileId, name: onu.profileName, version: onu.profileVersion } : null;
   const plan = planFor(kind, onu, onu.serial, onu.model, onu.onuId);
   const stopAt = status === "succeeded" ? plan.length : kind === "provision" ? 2 : 1;
   const steps: OperationStep[] = plan.map((p, i) => ({

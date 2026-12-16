@@ -44,6 +44,17 @@ tanto para o adaptador de demonstração quanto para o modo real (`src/lib/olt/h
 `GET /system` foi acrescentado ao contrato original para alimentar a tela de Configuração
 (firmware reportado, capacidades, coletores e perfis).
 
+`GET /health` (sem sessão) responde `{ "status": "ok" }` quando a API alcança o banco.
+
+Outros códigos de erro: `429 too_many_attempts` (login), `403 csrf` e `403 bad_origin`
+(mutações), `409 capability_disabled` (leitura cuja fonte ainda não foi habilitada no
+servidor) e `409 write_disabled` (toda operação de escrita enquanto nenhum fluxo estiver
+homologado).
+
+ONUs inventariadas sem perfil associado têm `profileId`, `profileName` e `profileVersion`
+nulos; `OnuDetail.thresholds` traz os limites em vigor. `Dashboard.onuState` informa se a
+separação online/offline tem fonte: com `unsupported`, online e offline não são contagens.
+
 ## Operações
 
 1. `POST /operations/preview` devolve `previewToken`, validade, alvo, perfil/versão, etapas e,

@@ -1,0 +1,4 @@
+ONU 1/1/3:2 optical information
+SEND POWER      : -- (dBm)
+RECV POWER      : -- (dBm)
+OLT RECV POWER  : -- (dBm)

@@ -71,7 +71,7 @@ function Detail({ onu }: { onu: OnuDetail }) {
     },
     onError: (e) => toast.error(e.message),
   });
-  const t = onu.profile.thresholds;
+  const t = onu.thresholds;
 
   return (
     <div className="space-y-5">
@@ -131,7 +131,7 @@ function Detail({ onu }: { onu: OnuDetail }) {
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel title="Cadastro e perfil">
           <dl className="grid grid-cols-2 gap-4 p-4">
-            <Field label="Identificação">{onu.label}</Field>
+            <Field label="Identificação">{onu.label || "—"}</Field>
             <Field label="Modelo">{onu.model}</Field>
             <Field label="PON">
               <span className="font-mono">{onu.ponLabel}</span>
@@ -140,11 +140,17 @@ function Detail({ onu }: { onu: OnuDetail }) {
               <span className="font-mono">{onu.onuId}</span>
             </Field>
             <Field label="Perfil">
-              {onu.profile.name} <span className="text-muted-foreground">v{onu.profileVersion}</span>
+              {onu.profile ? (
+                <>
+                  {onu.profile.name} <span className="text-muted-foreground">v{onu.profile.version}</span>
+                </>
+              ) : (
+                <span className="text-muted-foreground">Sem perfil associado no painel</span>
+              )}
             </Field>
-            <Field label="Autenticação">{onu.profile.authMode}</Field>
+            <Field label="Autenticação">{onu.profile?.authMode ?? "—"}</Field>
             <Field label="Serviço">
-              VLAN {onu.profile.vlan} ({onu.profile.vlanMode}), LAN {onu.profile.lanPort}
+              {onu.profile ? `VLAN ${onu.profile.vlan} (${onu.profile.vlanMode}), LAN ${onu.profile.lanPort}` : "—"}
             </Field>
             <Field label="Inventariada em">
               <span className="font-mono text-xs">{fmtDateTime(onu.authorizedAt)}</span>

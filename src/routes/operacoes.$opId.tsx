@@ -104,7 +104,7 @@ function View({ op }: { op: Operation }) {
                 </span>
               </Field>
               <Field label="Perfil">
-                {op.profile.name} v{op.profile.version}
+                {op.profile ? `${op.profile.name} v${op.profile.version}` : "—"}
               </Field>
               <Field label="Solicitada em">
                 <span className="font-mono text-xs">{fmtDateTime(op.createdAt)}</span>

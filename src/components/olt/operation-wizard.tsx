@@ -51,7 +51,13 @@ function PreviewView({ p }: { p: OperationPreview }) {
         </Field>
         <Field label="Modelo">{p.target.model}</Field>
         <Field label="Perfil">
-          {p.profile.name} <span className="text-muted-foreground">v{p.profile.version}</span>
+          {p.profile ? (
+            <>
+              {p.profile.name} <span className="text-muted-foreground">v{p.profile.version}</span>
+            </>
+          ) : (
+            "Sem perfil associado"
+          )}
         </Field>
         <Field label="Prévia válida até">
           <span className="font-mono text-xs">{fmtDateTime(p.expiresAt)}</span>
@@ -66,7 +72,7 @@ function PreviewView({ p }: { p: OperationPreview }) {
           ))}
         </ul>
       </div>
-      <div>
+      <div className={p.steps.length === 0 ? "hidden" : undefined}>
         <p className="mb-1.5 text-xs text-muted-foreground">Etapas previstas</p>
         <ol className="space-y-1.5">
           {p.steps.map((s, i) => (
@@ -238,9 +244,9 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                     <span className="font-mono">{o.serial}</span>
                   </Field>
                   <Field label="Perfil">
-                    {o.profileName} v{o.profileVersion}
+                    {o.profileName ? `${o.profileName} v${o.profileVersion}` : "Sem perfil associado"}
                   </Field>
-                  <Field label="Identificação">{o.label}</Field>
+                  <Field label="Identificação">{o.label || "—"}</Field>
                 </dl>
                 <p className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0 text-destructive" />

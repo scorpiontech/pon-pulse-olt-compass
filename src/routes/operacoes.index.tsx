@@ -187,7 +187,7 @@ function OperationsPage() {
                             {o.target.serial} · {o.target.ponLabel}:{o.target.onuId}
                           </TableCell>
                           <TableCell className="text-xs">
-                            {o.profile.name} v{o.profile.version}
+                            {o.profile ? `${o.profile.name} v${o.profile.version}` : "—"}
                           </TableCell>
                           <TableCell className="text-xs">{o.requestedBy.name}</TableCell>
                           <TableCell className="font-mono text-xs">{fmtDateTime(o.createdAt)}</TableCell>

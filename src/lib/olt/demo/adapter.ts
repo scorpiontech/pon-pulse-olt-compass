@@ -216,6 +216,7 @@ export function createDemoApi(seedNow?: number): OltApi {
               counts,
             )
           : metric(counts, SRC.inventory, inv),
+        onuState: { quality: "available", reason: null },
         pendingDiscoveries: metric(s.discoveries.length, SRC.inventory, inv),
         cpu: {
           ...metric(Math.round(14 + noise(cpuAt / 60_000) * 22), SRC.health, cpuAt),
@@ -295,6 +296,7 @@ export function createDemoApi(seedNow?: number): OltApi {
         events,
         addressHistory: [{ ponLabel: o.ponLabel, onuId: o.onuId, from: o.authorizedAt, to: null }],
         profile,
+        thresholds: profile.thresholds,
       };
     },
 
@@ -492,6 +494,7 @@ export function createDemoApi(seedNow?: number): OltApi {
       const o = s.onus.find((x) => x.id === req.onuId);
       if (!o) throw new ApiError(404, "not_found", "ONU não encontrada.");
       const pon = s.pons.find((p) => p.id === o.ponId)!;
+      const profile = s.profiles.find((p) => p.id === o.profileId) ?? s.profiles[0]!;
       let blocked: string | null = null;
       if (role !== "admin") blocked = "Desprovisionamento é restrito a administradores.";
       else if (pon.staleSince !== null) blocked = "A PON está sem coleta; o alvo não pode ser relido.";
@@ -500,7 +503,7 @@ export function createDemoApi(seedNow?: number): OltApi {
         expiresAt: iso(expiresAt),
         kind: "deprovision" as const,
         target: { ponId: o.ponId, ponLabel: o.ponLabel, onuId: o.onuId, serial: o.serial, model: o.model },
-        profile: { id: o.profileId, name: o.profileName, version: o.profileVersion },
+        profile: { id: profile.id, name: profile.name, version: profile.version },
         services: [`Perfil em uso: ${o.profileName} v${o.profileVersion}`],
         effect: `Interrompe o serviço do assinante ${o.label} e libera o ONU-ID ${o.onuId} em ${o.ponLabel}.`,
         steps: planFor("deprovision", pon, o.serial, o.model, o.onuId).map(({ okDetail: _ok, ...p }) => p),
@@ -555,7 +558,7 @@ export function createDemoApi(seedNow?: number): OltApi {
         onSuccess:
           p.kind === "provision"
             ? () => {
-                const profile = s.profiles.find((x) => x.id === p.profile.id)!;
+                const profile = s.profiles.find((x) => x.id === p.profile?.id)!;
                 s.discoveries = s.discoveries.filter((d) => d.id !== pr.discoveryId);
                 s.onus.push(
                   makeOnu(s, pon, p.target.onuId, p.target.serial, p.target.model, "online", profile, Date.now(), rng(now)),
@@ -599,7 +602,7 @@ export function createDemoApi(seedNow?: number): OltApi {
             (!q.kind || o.kind === q.kind) &&
             (!q.status || o.status === q.status) &&
             (!needle ||
-              [o.id, o.target.serial, o.target.ponLabel, o.requestedBy.name, o.profile.name]
+              [o.id, o.target.serial, o.target.ponLabel, o.requestedBy.name, o.profile?.name ?? ""]
                 .join(" ")
                 .toLowerCase()
                 .includes(needle)),

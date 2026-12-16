@@ -1,0 +1,145 @@
+import { z } from "zod";
+
+type Env = Record<string, string | undefined>;
+
+const bool = (def: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === "" ? def : ["1", "true", "yes", "on"].includes(v.toLowerCase())));
+const int = (def: number, min = 1, max = 1_000_000) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === "" ? def : Number(v)))
+    .pipe(z.number().int().min(min).max(max));
+const num = (def: number) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === "" ? def : Number(v)))
+    .pipe(z.number().finite());
+
+const common = {
+  DATABASE_URL: z.string().min(1),
+  OLT_NAME: z.string().min(1).default("OLT-01"),
+};
+
+const apiSchema = z.object({
+  ...common,
+  API_HOST: z.string().default("127.0.0.1"),
+  API_PORT: int(3001, 1, 65535),
+  /** Origem pública do painel (https://...), conferida no cabeçalho Origin das mutações. */
+  PUBLIC_ORIGIN: z.string().url(),
+  COOKIE_SECURE: bool(true),
+  SESSION_TTL_HOURS: int(8, 1, 168),
+  LOGIN_MAX_FAILURES: int(5, 1, 100),
+  LOGIN_WINDOW_MINUTES: int(15, 1, 1440),
+  OPTICS_RX_ONU_WARN_DBM: num(-25),
+  OPTICS_RX_ONU_CRIT_DBM: num(-27),
+  OPTICS_RX_OLT_WARN_DBM: num(-27),
+  OPTICS_RX_OLT_CRIT_DBM: num(-29),
+  OPTICS_REFRESH_MIN_INTERVAL_S: int(30, 1, 3600),
+  RETENTION_RAW_DAYS: int(30, 1, 3650),
+  RETENTION_AGG_DAYS: int(365, 1, 3650),
+});
+
+const workerSchema = z.object({
+  ...common,
+  OLT_HOST: z.string().min(1),
+  OLT_PON_FRAME: int(1, 0, 16),
+  OLT_PON_SLOT: int(1, 0, 16),
+
+  // Telnet (credenciais só neste processo).
+  OLT_TELNET_PORT: int(23, 1, 65535),
+  OLT_TELNET_USER: z.string().default(""),
+  OLT_TELNET_PASSWORD: z.string().default(""),
+  /** Comandos enviados após o login, separados por ";" (ex.: "enable;config"). A homologar. */
+  OLT_CLI_PREAMBLE: z.string().default(""),
+  OLT_CLI_PREAMBLE_PASSWORD: z.string().default(""),
+  /** Comando que entra no contexto da PON; {frame}, {slot} e {pon} são substituídos. A homologar. */
+  OLT_CLI_PON_CONTEXT: z.string().default("interface pon {frame}/{slot}/{pon}"),
+  OLT_TELNET_TIMEOUT_MS: int(8000, 500, 120_000),
+
+  // SNMP somente leitura (v3 authPriv é a primeira opção).
+  SNMP_VERSION: z.enum(["3", "2c"]).default("3"),
+  SNMP_PORT: int(161, 1, 65535),
+  SNMP_USER: z.string().default(""),
+  SNMP_AUTH_PROTOCOL: z.enum(["sha", "sha256", "sha512", "md5"]).default("sha"),
+  SNMP_AUTH_KEY: z.string().default(""),
+  SNMP_PRIV_PROTOCOL: z.enum(["aes", "aes256", "des"]).default("aes"),
+  SNMP_PRIV_KEY: z.string().default(""),
+  SNMP_COMMUNITY: z.string().default(""),
+  SNMP_TIMEOUT_MS: int(3000, 200, 60_000),
+  /** "Nome=ifName|Porta física;Nome2=ifName2|Porta física 2". */
+  UPLINKS: z.string().default(""),
+  /** OID e escopo da CPU, só quando a MIB do equipamento for validada. */
+  SNMP_CPU_OID: z.string().regex(/^(\d+\.)+\d+$/).optional().or(z.literal("")),
+  SNMP_CPU_SCOPE: z.string().default(""),
+
+  // Capacidades de leitura: ligadas só depois de comprovadas no equipamento.
+  CAP_UPLINK: bool(true),
+  CAP_AGENT_UPTIME: bool(true),
+  CAP_CPU: bool(false),
+  CAP_INVENTORY: bool(false),
+  CAP_OPTICS: bool(false),
+  CAP_SYSLOG: bool(false),
+
+  INTERVAL_UPLINK_S: int(30, 5, 3600),
+  INTERVAL_HEALTH_S: int(60, 10, 3600),
+  INTERVAL_INVENTORY_S: int(90, 30, 3600),
+  INTERVAL_OPTICS_S: int(600, 60, 86_400),
+
+  SYSLOG_LISTEN_HOST: z.string().default("0.0.0.0"),
+  SYSLOG_LISTEN_PORT: int(5514, 1, 65535),
+  /** IPs autorizados a enviar syslog, separados por vírgula. Vazio = só o IP da OLT. */
+  SYSLOG_ALLOWED_SOURCES: z.string().default(""),
+
+  RETENTION_RAW_DAYS: int(30, 1, 3650),
+  RETENTION_AGG_DAYS: int(365, 1, 3650),
+});
+
+export type ApiConfig = z.infer<typeof apiSchema>;
+export type WorkerConfig = z.infer<typeof workerSchema> & { uplinks: UplinkDef[] };
+export interface UplinkDef {
+  name: string;
+  ifMatch: string;
+  physicalPort: string;
+}
+
+function parse<T>(schema: z.ZodType<T>, env: Env): T {
+  const r = schema.safeParse(env);
+  if (!r.success) {
+    const lines = r.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`);
+    throw new Error(`Configuração inválida:\n${lines.join("\n")}`);
+  }
+  return r.data;
+}
+
+export function parseUplinks(spec: string): UplinkDef[] {
+  return spec
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const m = /^([^=|]+)=([^=|]+)(?:\|(.+))?$/.exec(entry);
+      if (!m) throw new Error(`UPLINKS: entrada inválida "${entry}" (use Nome=ifName|Porta física).`);
+      const name = (m[1] as string).trim();
+      return { name, ifMatch: (m[2] as string).trim(), physicalPort: (m[3] ?? name).trim() };
+    });
+}
+
+export const loadApiConfig = (env: Env = process.env): ApiConfig => parse(apiSchema, env);
+export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
+  const c = parse(workerSchema, env);
+  if (c.SNMP_VERSION === "3" && (c.CAP_UPLINK || c.CAP_AGENT_UPTIME || c.CAP_CPU)) {
+    if (!c.SNMP_USER || c.SNMP_AUTH_KEY.length < 8 || c.SNMP_PRIV_KEY.length < 8)
+      throw new Error("Configuração inválida: SNMPv3 authPriv exige SNMP_USER, SNMP_AUTH_KEY e SNMP_PRIV_KEY (8+ caracteres).");
+  }
+  if (c.SNMP_VERSION === "2c" && !c.SNMP_COMMUNITY)
+    throw new Error("Configuração inválida: SNMP 2c exige SNMP_COMMUNITY.");
+  if ((c.CAP_INVENTORY || c.CAP_OPTICS) && (!c.OLT_TELNET_USER || !c.OLT_TELNET_PASSWORD))
+    throw new Error("Configuração inválida: coletas por Telnet exigem OLT_TELNET_USER e OLT_TELNET_PASSWORD.");
+  if (c.CAP_CPU && !c.SNMP_CPU_OID) throw new Error("Configuração inválida: CAP_CPU exige SNMP_CPU_OID validado.");
+  return { ...c, uplinks: parseUplinks(c.UPLINKS) };
+}

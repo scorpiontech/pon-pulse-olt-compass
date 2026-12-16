@@ -36,4 +36,9 @@ use the editor.
 - Screens load data in the browser with `useQuery` and `QueryState`, not route loaders or server functions. Why: the panel must also run as a static build behind Nginx against the local API, with no Lovable-hosted server.
 - A missing reading is `Metric` with `value: null`, a `quality` and a `reason`; never 0. Stale data keeps the last valid value flagged `stale`.
 - Rules that decide values or permissions (rate math, inventory partitions, role checks, idempotency) are covered in `src/test/olt-rules.test.ts`; update it with any change to them.
+- `backend/` is a separate npm package (Fastify API + worker, PostgreSQL, raw SQL migrations in `backend/migrations`) deployed on the user's VM; it never uses Lovable Cloud. Why: the install must run with its own database and auth.
+- The contract is authored in `src/lib/olt/types.ts` and copied by `scripts/sync-contract.sh` to `backend/src/contract/`; a backend test fails on drift.
+- Only the worker process holds OLT credentials and talks to the OLT; the API reads PostgreSQL and enqueues `jobs`. Telnet work goes through `OltQueue` (one task at a time, operator requests first).
+- Every OLT read is gated by a `CAP_*` flag, off by default until checked against real captures in `backend/fixtures/real`; an unparseable response is a `ParseError`, never empty or zero. Writes stay disabled until stage 3.
+- The static panel for Nginx is built with `scripts/build-static.sh` (`STATIC_BUILD=1`, SPA shell `dist/client/_shell.html`); the Lovable build is unchanged.
 - UI text is Brazilian Portuguese; timestamps are UTC in data and America/Sao_Paulo on screen (`src/lib/olt/format.ts`).

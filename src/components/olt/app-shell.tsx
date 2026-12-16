@@ -1,8 +1,11 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, FlaskConical, LayoutDashboard, ListChecks, Router, Settings } from "lucide-react";
+import { Bell, FlaskConical, LayoutDashboard, ListChecks, LogOut, Router, Settings } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { LoginScreen } from "@/components/olt/login";
+import { ApiError } from "@/lib/olt/errors";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { q } from "@/lib/olt/queries";
@@ -54,12 +57,7 @@ function RoleSwitcher() {
   });
   const role = session.data?.user.role;
   if (!role) return null;
-  if (!IS_DEMO)
-    return (
-      <span className="text-xs text-muted-foreground">
-        {session.data?.user.name} · {ROLE_LABEL[role]}
-      </span>
-    );
+  if (!IS_DEMO) return <UserMenu name={session.data?.user.name ?? ""} role={role} />;
   return (
     <div className="flex items-center gap-2">
       <span className="hidden text-xs text-muted-foreground sm:inline">Papel simulado</span>
@@ -79,7 +77,51 @@ function RoleSwitcher() {
   );
 }
 
+function UserMenu({ name, role }: { name: string; role: Role }) {
+  const qc = useQueryClient();
+  const logout = useMutation({
+    mutationFn: () => getApi().deleteSession(),
+    // Limpa tudo o que estava em memória; a sessão é consultada de novo e cai no login.
+    onSettled: () => qc.resetQueries(),
+  });
+  return (
+    <div className="flex items-center gap-3">
+      <span className="text-xs text-muted-foreground">
+        <span className="text-foreground">{name}</span> · {ROLE_LABEL[role]}
+      </span>
+      <Button size="sm" variant="outline" disabled={logout.isPending} onClick={() => logout.mutate()}>
+        <LogOut className="size-3.5" /> Sair
+      </Button>
+    </div>
+  );
+}
+
+/** No modo real nada é exibido sem sessão válida; a permissão em si é validada no servidor. */
+function SessionGate({ children }: { children: ReactNode }) {
+  const session = useQuery(q.session());
+  if (IS_DEMO || session.data) return <>{children}</>;
+  if (session.isPending) return <p className="p-8 text-center text-sm text-muted-foreground">Carregando…</p>;
+  if (session.error instanceof ApiError && session.error.status === 401) return <LoginScreen />;
+  return (
+    <div role="alert" className="mx-auto mt-16 max-w-md rounded-lg border border-destructive/50 bg-destructive/10 p-5 text-sm">
+      <p className="font-semibold">Falha da API</p>
+      <p className="mt-1 text-muted-foreground">{session.error?.message ?? "Erro desconhecido."}</p>
+      <Button className="mt-4" size="sm" variant="outline" onClick={() => void session.refetch()}>
+        Tentar novamente
+      </Button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
+  return (
+    <SessionGate>
+      <Shell>{children}</Shell>
+    </SessionGate>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       {IS_DEMO ? <DemoBanner /> : null}

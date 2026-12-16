@@ -1,0 +1,32 @@
+[Unit]
+Description=GTech OLT Manager — worker de coleta
+After=network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=gtech-olt-worker
+Group=gtech-olt-worker
+WorkingDirectory=/opt/gtech-olt/backend
+# Só este processo recebe as credenciais da OLT.
+EnvironmentFile=/etc/gtech-olt/worker.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/worker/main.js
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

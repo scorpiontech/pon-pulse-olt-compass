@@ -9,10 +9,15 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
+// STATIC_BUILD=1 (scripts/build-static.sh) gera um shell HTML único para servir o painel
+// pelo Nginx na VM, sem servidor Node para as telas. O build do Lovable não é afetado.
+const staticBuild = process.env["STATIC_BUILD"] === "1";
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+    ...(staticBuild ? { spa: { enabled: true } } : {}),
   },
 });

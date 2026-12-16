@@ -1,0 +1,34 @@
+[Unit]
+Description=GTech OLT Manager — API
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=gtech-olt-api
+Group=gtech-olt-api
+WorkingDirectory=/opt/gtech-olt/backend
+EnvironmentFile=/etc/gtech-olt/api.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/api/main.js
+Restart=on-failure
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+# A API fala só com o PostgreSQL e o Nginx, no loopback.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

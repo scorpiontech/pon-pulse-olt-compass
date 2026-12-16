@@ -1,0 +1,4 @@
+Product Name     : AN6001-G16
+Software Version : RP1300-IB
+Hardware Version : WKE2.200.000R1A
+Compile Time     : 2024-01-01 00:00:00

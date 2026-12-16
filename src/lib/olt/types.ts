@@ -56,6 +56,8 @@ export interface Dashboard {
   olt: { id: string; name: string; model: string; firmware: string };
   reachable: Metric<boolean>;
   inventory: Metric<InventoryCounts>;
+  /** Separação online/offline: "unsupported" enquanto o estado das ONUs não tem fonte validada. */
+  onuState: { quality: Quality; reason: string | null };
   pendingDiscoveries: Metric<number>;
   cpu: Metric<number> & { scope: string };
   agentUptimeSeconds: Metric<number>;
@@ -91,9 +93,10 @@ export interface Onu {
   status: OnuStatus;
   statusQuality: Quality;
   statusReason: string | null;
-  profileId: string;
-  profileName: string;
-  profileVersion: number;
+  /** null quando a ONU foi inventariada sem perfil associado no painel. */
+  profileId: string | null;
+  profileName: string | null;
+  profileVersion: number | null;
   /** RX medido na ONU (sinal de descida). */
   rxOnuDbm: Metric<number>;
   /** RX medido na OLT para esta ONU (sinal de subida). */
@@ -147,7 +150,9 @@ export interface Profile {
 export interface OnuDetail extends Onu {
   events: OnuEvent[];
   addressHistory: { ponLabel: string; onuId: number; from: string; to: string | null }[];
-  profile: Profile;
+  profile: Profile | null;
+  /** Limites em vigor: os do perfil ou, sem perfil, os padrões do servidor. */
+  thresholds: OpticalThresholds;
 }
 
 export interface OpticsPoint {
@@ -281,7 +286,7 @@ export interface OperationPreview {
   expiresAt: string;
   kind: OperationKind;
   target: OperationTarget;
-  profile: { id: string; name: string; version: number };
+  profile: { id: string; name: string; version: number } | null;
   services: string[];
   effect: string;
   steps: PlannedStep[];
@@ -311,7 +316,7 @@ export interface Operation {
   /** true quando nenhum comando foi enviado à OLT (modo demonstração). */
   simulated: boolean;
   target: OperationTarget;
-  profile: { id: string; name: string; version: number };
+  profile: { id: string; name: string; version: number } | null;
   requestedBy: { name: string; role: Role };
   idempotencyKey: string;
   createdAt: string;

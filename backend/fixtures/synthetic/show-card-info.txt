@@ -1,0 +1,3 @@
+Slot  Type     Status  Ports
+----  -------  ------  -----
+1     GC16     Normal  16

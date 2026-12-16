@@ -1,0 +1,3 @@
+Slot  Pon  Onu  Type     Phy-ID
+----  ---  ---  -------  ------------
+Total: 0

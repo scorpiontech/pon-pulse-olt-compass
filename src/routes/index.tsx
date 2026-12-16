@@ -6,7 +6,7 @@ import { TrafficChart } from "@/components/olt/charts";
 import { MetricValue, PageHeader, Panel, Pill, QualityPill, QueryState } from "@/components/olt/ui";
 import { fmtAgo, fmtBps, fmtDateTime, fmtDbm, fmtPercent, fmtUptime } from "@/lib/olt/format";
 import { q } from "@/lib/olt/queries";
-import type { Dashboard, Metric, PonPort, TrafficHistory, Uplink } from "@/lib/olt/types";
+import type { Dashboard, InventoryCounts, Metric, PonPort, TrafficHistory, Uplink } from "@/lib/olt/types";
 import { cn } from "@/lib/utils";
 
 type Periodo = "1h" | "24h" | "7d";
@@ -60,13 +60,16 @@ function Cards({ d }: { d: Dashboard }) {
     ...d.inventory,
     value: d.inventory.value ? pick(d.inventory.value) : null,
   });
+  // Sem fonte para o estado das ONUs, online/offline não são contagens: ficam sem valor.
+  const byState = (pick: (c: InventoryCounts) => number): Metric<number> =>
+    d.onuState.quality === "unsupported" ? { value: null, quality: "unsupported", reason: d.onuState.reason, lastValidAt: null, source: null } : part(pick);
   const n = (v: number) => String(v);
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <StatCard label="OLT acessível" metric={d.reachable} format={(v) => (v ? "Sim" : "Não")} tone={d.reachable.value ? "text-success" : "text-destructive"} hint={d.olt.name} />
       <StatCard label="ONUs autorizadas" metric={part((c) => c.authorized)} format={n} />
-      <StatCard label="Online" metric={part((c) => c.online)} format={n} tone="text-success" />
-      <StatCard label="Offline" metric={part((c) => c.offline)} format={n} tone="text-destructive" />
+      <StatCard label="Online" metric={byState((c) => c.online)} format={n} tone="text-success" />
+      <StatCard label="Offline" metric={byState((c) => c.offline)} format={n} tone="text-destructive" />
       <StatCard label="Estado desconhecido" metric={part((c) => c.unknown)} format={n} tone="text-unknown" />
       <StatCard label="Descobertas pendentes" metric={d.pendingDiscoveries} format={n} tone="text-info" hint="fora das autorizadas" />
       <StatCard label="CPU" metric={d.cpu} format={fmtPercent} hint={d.cpu.scope} />
@@ -87,7 +90,7 @@ function Cards({ d }: { d: Dashboard }) {
   );
 }
 
-function PonGrid({ pons }: { pons: PonPort[] }) {
+function PonGrid({ pons, stateKnown }: { pons: PonPort[]; stateKnown: boolean }) {
   return (
     <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4 xl:grid-cols-8">
       {pons.map((p) => {
@@ -112,11 +115,15 @@ function PonGrid({ pons }: { pons: PonPort[] }) {
                   {stale ? <span className="text-warning">*</span> : null}
                   <span className="ml-1 font-sans text-[11px] text-muted-foreground">ONUs</span>
                 </p>
-                <p className="mt-1.5 flex flex-wrap gap-x-2 font-mono text-[11px]">
-                  <span className="text-success">{c.online} on</span>
-                  <span className="text-destructive">{c.offline} off</span>
-                  <span className="text-unknown">{c.unknown} ?</span>
-                </p>
+                {stateKnown ? (
+                  <p className="mt-1.5 flex flex-wrap gap-x-2 font-mono text-[11px]">
+                    <span className="text-success">{c.online} on</span>
+                    <span className="text-destructive">{c.offline} off</span>
+                    <span className="text-unknown">{c.unknown} ?</span>
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-unknown">estado sem fonte</p>
+                )}
               </>
             ) : (
               <p className="mt-1.5 text-sm text-muted-foreground">— sem leitura</p>
@@ -128,8 +135,10 @@ function PonGrid({ pons }: { pons: PonPort[] }) {
                 "Porta verificada, vazia"
               ) : p.pendingDiscoveries > 0 ? (
                 <span className="text-info">{p.pendingDiscoveries} descoberta(s)</span>
-              ) : (
+              ) : p.moduleTxDbm.value !== null ? (
                 <>TX módulo {fmtDbm(p.moduleTxDbm.value)}</>
+              ) : (
+                p.authMode
               )}
             </p>
           </Link>
@@ -193,7 +202,7 @@ function DashboardPage() {
         </QueryState>
 
         <Panel title="Portas PON" aside={<span className="text-xs text-muted-foreground">Clique em uma porta para ver as ONUs</span>}>
-          <QueryState query={pons}>{(list) => <PonGrid pons={list} />}</QueryState>
+          <QueryState query={pons}>{(list) => <PonGrid pons={list} stateKnown={dashboard.data?.onuState.quality !== "unsupported"} />}</QueryState>
         </Panel>
 
         <Panel
