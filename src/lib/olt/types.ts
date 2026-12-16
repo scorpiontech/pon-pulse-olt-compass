@@ -1,0 +1,374 @@
+/**
+ * Contrato da API local do GTech OLT Manager (/api/v1).
+ * Os mesmos tipos valem para o adaptador de demonstração e para o modo real.
+ * Timestamps são ISO-8601 em UTC; a apresentação usa America/Sao_Paulo.
+ */
+
+/** Estado de qualidade de uma leitura. */
+export type Quality = "available" | "stale" | "unavailable" | "unsupported";
+
+/**
+ * Leitura com qualidade. Sem leitura válida, `value` é null e `reason` explica;
+ * perda de coleta nunca vira 0. Em "stale", `value` mantém o último dado válido.
+ */
+export interface Metric<T> {
+  value: T | null;
+  quality: Quality;
+  reason: string | null;
+  lastValidAt: string | null;
+  source: string | null;
+}
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export interface ApiErrorBody {
+  error: { code: string; message: string };
+}
+
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
+// ---- Sessão ----
+export type Role = "viewer" | "operator" | "admin";
+
+export interface Session {
+  user: { id: string; name: string; role: Role };
+  csrfToken: string | null;
+  expiresAt: string;
+}
+
+// ---- Dashboard / PON ----
+export interface InventoryCounts {
+  authorized: number;
+  online: number;
+  offline: number;
+  unknown: number;
+}
+
+export interface Dashboard {
+  olt: { id: string; name: string; model: string; firmware: string };
+  reachable: Metric<boolean>;
+  inventory: Metric<InventoryCounts>;
+  pendingDiscoveries: Metric<number>;
+  cpu: Metric<number> & { scope: string };
+  agentUptimeSeconds: Metric<number>;
+  systemUptimeSeconds: Metric<number>;
+  lastCollectionAt: string | null;
+}
+
+export interface PonPort {
+  id: string;
+  number: number;
+  /** Identificação física frame/slot/pon. */
+  label: string;
+  name: string;
+  authMode: string;
+  counts: Metric<InventoryCounts>;
+  pendingDiscoveries: number;
+  /** TX do módulo óptico da PON — não confundir com RX da OLT por ONU. */
+  moduleTxDbm: Metric<number>;
+}
+
+// ---- ONUs ----
+export type OnuStatus = "online" | "offline" | "unknown";
+export type OpticalLevel = "ok" | "warning" | "critical";
+
+export interface Onu {
+  id: string;
+  serial: string;
+  model: string;
+  label: string;
+  ponId: string;
+  ponLabel: string;
+  onuId: number;
+  status: OnuStatus;
+  statusQuality: Quality;
+  statusReason: string | null;
+  profileId: string;
+  profileName: string;
+  profileVersion: number;
+  /** RX medido na ONU (sinal de descida). */
+  rxOnuDbm: Metric<number>;
+  /** RX medido na OLT para esta ONU (sinal de subida). */
+  rxOltDbm: Metric<number>;
+  /** TX da ONU, quando a fonte informa. */
+  txOnuDbm: Metric<number>;
+  opticalLevel: OpticalLevel | null;
+  lastOpticalReadingAt: string | null;
+  authorizedAt: string;
+}
+
+export interface OnuQuery {
+  ponId?: string;
+  status?: OnuStatus;
+  serial?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface OnuEvent {
+  id: string;
+  at: string;
+  kind: "status" | "optical" | "operation" | "inventory";
+  message: string;
+  source: string;
+}
+
+export interface OpticalThresholds {
+  rxOnuWarnDbm: number;
+  rxOnuCritDbm: number;
+  rxOltWarnDbm: number;
+  rxOltCritDbm: number;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  version: number;
+  models: string[];
+  authMode: string;
+  vlanMode: string;
+  vlan: number;
+  lanPort: number;
+  lineProfile: string | null;
+  homologation: "approved" | "pending";
+  homologationNote: string;
+  thresholds: OpticalThresholds;
+  versions: { version: number; at: string; note: string }[];
+}
+
+export interface OnuDetail extends Onu {
+  events: OnuEvent[];
+  addressHistory: { ponLabel: string; onuId: number; from: string; to: string | null }[];
+  profile: Profile;
+}
+
+export interface OpticsPoint {
+  t: string;
+  rxOnuDbm: number | null;
+  rxOltDbm: number | null;
+  txOnuDbm: number | null;
+}
+
+export interface OpticsHistory {
+  onuId: string;
+  from: string;
+  to: string;
+  stepSeconds: number;
+  thresholds: OpticalThresholds;
+  points: OpticsPoint[];
+}
+
+export interface OpticsRefreshResult {
+  status: "completed" | "failed";
+  queuedAt: string;
+  completedAt: string;
+  queueWaitMs: number;
+  reason: string | null;
+  onu: Onu;
+}
+
+export interface Discovery {
+  id: string;
+  serial: string;
+  model: string;
+  ponId: string;
+  ponLabel: string;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  compatibleProfileIds: string[];
+}
+
+// ---- Alarmes ----
+export type AlarmSeverity = "critical" | "major" | "minor" | "warning";
+export type AlarmScope = "olt" | "pon" | "onu";
+
+export interface Alarm {
+  id: string;
+  severity: AlarmSeverity;
+  /** Fonte que forneceu a evidência (trap, syslog, reconciliação, painel). */
+  source: string;
+  scope: AlarmScope;
+  scopeLabel: string;
+  entityId: string | null;
+  type: string;
+  typeLabel: string;
+  evidence: string;
+  openedAt: string;
+  lastOccurrenceAt: string;
+  occurrences: number;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  clearedAt: string | null;
+}
+
+export interface AlarmQuery {
+  state?: "active" | "cleared";
+  severity?: AlarmSeverity;
+  scope?: AlarmScope;
+  page?: number;
+  pageSize?: number;
+}
+
+// ---- Uplink ----
+export interface Uplink {
+  id: string;
+  name: string;
+  physicalPort: string;
+  ifIndex: number;
+  ifDescr: string;
+  /** null quando a velocidade não é conhecida: não há cálculo de utilização. */
+  speedBps: number | null;
+  operStatus: Metric<"up" | "down">;
+}
+
+export interface TrafficPoint {
+  t: string;
+  rxBps: number | null;
+  txBps: number | null;
+  /** Motivo da lacuna (amostra inicial, reinício de contador, descontinuidade...). */
+  gapReason: string | null;
+}
+
+export interface TrafficHistory {
+  uplinkId: string;
+  from: string;
+  to: string;
+  stepSeconds: number;
+  speedBps: number | null;
+  source: string;
+  points: TrafficPoint[];
+}
+
+// ---- Operações ----
+export type OperationKind = "provision" | "deprovision";
+export type OperationStatus = "queued" | "running" | "succeeded" | "failed" | "needs_review";
+export type StepStatus = "pending" | "running" | "ok" | "failed" | "skipped" | "indeterminate";
+
+export interface OperationTarget {
+  ponId: string;
+  ponLabel: string;
+  onuId: number;
+  serial: string;
+  model: string;
+}
+
+export interface PlannedStep {
+  name: string;
+  kind: "read" | "write" | "verify";
+  command: string | null;
+}
+
+export interface OperationPreviewRequest {
+  kind: OperationKind;
+  /** provision */
+  discoveryId?: string;
+  profileId?: string;
+  /** deprovision */
+  onuId?: string;
+}
+
+export interface OperationPreview {
+  /** Vincula a confirmação a alvo, perfil/versão e validade. */
+  previewToken: string;
+  expiresAt: string;
+  kind: OperationKind;
+  target: OperationTarget;
+  profile: { id: string; name: string; version: number };
+  services: string[];
+  effect: string;
+  steps: PlannedStep[];
+  warnings: string[];
+  requiresSerialConfirmation: boolean;
+  /** Preenchido quando a operação não pode ser confirmada. */
+  blockedReason: string | null;
+}
+
+export interface OperationCreateRequest {
+  previewToken: string;
+  confirmSerial?: string;
+}
+
+export interface OperationStep extends PlannedStep {
+  index: number;
+  status: StepStatus;
+  startedAt: string | null;
+  finishedAt: string | null;
+  detail: string | null;
+}
+
+export interface Operation {
+  id: string;
+  kind: OperationKind;
+  status: OperationStatus;
+  /** true quando nenhum comando foi enviado à OLT (modo demonstração). */
+  simulated: boolean;
+  target: OperationTarget;
+  profile: { id: string; name: string; version: number };
+  requestedBy: { name: string; role: Role };
+  idempotencyKey: string;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  preconditions: string[];
+  steps: OperationStep[];
+  appliedChanges: string[];
+  persistence: "pending" | "confirmed" | "not_confirmed" | "not_applicable";
+  summary: string | null;
+}
+
+export interface OperationQuery {
+  search?: string;
+  kind?: OperationKind;
+  status?: OperationStatus;
+  page?: number;
+  pageSize?: number;
+}
+
+// ---- Configuração ----
+export interface Capability {
+  id: string;
+  label: string;
+  kind: "read" | "write";
+  state: "verified" | "simulated" | "unverified" | "disabled";
+  source: string | null;
+  /** Razão quando a operação está indisponível. */
+  reason: string | null;
+}
+
+export interface Collector {
+  id: string;
+  label: string;
+  source: string;
+  intervalSeconds: number;
+  lastSuccessAt: string | null;
+  delaySeconds: number | null;
+  health: "ok" | "degraded" | "failing" | "disabled";
+  detail: string | null;
+}
+
+export interface SystemInfo {
+  mode: "demo" | "real";
+  writeMode: "read_only" | "simulated" | "enabled";
+  olt: {
+    name: string;
+    model: string;
+    firmwareReported: string;
+    hardwareRevision: string | null;
+    cards: string[];
+  };
+  capabilities: Capability[];
+  collectors: Collector[];
+  profiles: Profile[];
+  retention: { rawDays: number; aggregateDays: number };
+}
+
+/** Cenários de resultado simulado — existem apenas no modo demonstração. */
+export type DemoOutcome = "success" | "failure" | "session_lost";

@@ -10,33 +10,115 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AlarmesRouteImport } from './routes/alarmes'
+import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
+import { Route as OnusIndexRouteImport } from './routes/onus.index'
+import { Route as OnusOnuIdRouteImport } from './routes/onus.$onuId'
+import { Route as OperacoesIndexRouteImport } from './routes/operacoes.index'
+import { Route as OperacoesOpIdRouteImport } from './routes/operacoes.$opId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AlarmesRoute = AlarmesRouteImport.update({
+  id: '/alarmes',
+  path: '/alarmes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfiguracaoRoute = ConfiguracaoRouteImport.update({
+  id: '/configuracao',
+  path: '/configuracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnusIndexRoute = OnusIndexRouteImport.update({
+  id: '/onus/',
+  path: '/onus/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OnusOnuIdRoute = OnusOnuIdRouteImport.update({
+  id: '/onus/$onuId',
+  path: '/onus/$onuId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperacoesIndexRoute = OperacoesIndexRouteImport.update({
+  id: '/operacoes/',
+  path: '/operacoes/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OperacoesOpIdRoute = OperacoesOpIdRouteImport.update({
+  id: '/operacoes/$opId',
+  path: '/operacoes/$opId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/alarmes': typeof AlarmesRoute
+  '/configuracao': typeof ConfiguracaoRoute
+  '/onus/$onuId': typeof OnusOnuIdRoute
+  '/operacoes/$opId': typeof OperacoesOpIdRoute
+  '/onus/': typeof OnusIndexRoute
+  '/operacoes/': typeof OperacoesIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/alarmes': typeof AlarmesRoute
+  '/configuracao': typeof ConfiguracaoRoute
+  '/onus/$onuId': typeof OnusOnuIdRoute
+  '/operacoes/$opId': typeof OperacoesOpIdRoute
+  '/onus': typeof OnusIndexRoute
+  '/operacoes': typeof OperacoesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/alarmes': typeof AlarmesRoute
+  '/configuracao': typeof ConfiguracaoRoute
+  '/onus/$onuId': typeof OnusOnuIdRoute
+  '/operacoes/$opId': typeof OperacoesOpIdRoute
+  '/onus/': typeof OnusIndexRoute
+  '/operacoes/': typeof OperacoesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/alarmes'
+    | '/configuracao'
+    | '/onus/$onuId'
+    | '/operacoes/$opId'
+    | '/onus/'
+    | '/operacoes/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/alarmes'
+    | '/configuracao'
+    | '/onus/$onuId'
+    | '/operacoes/$opId'
+    | '/onus'
+    | '/operacoes'
+  id:
+    | '__root__'
+    | '/'
+    | '/alarmes'
+    | '/configuracao'
+    | '/onus/$onuId'
+    | '/operacoes/$opId'
+    | '/onus/'
+    | '/operacoes/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AlarmesRoute: typeof AlarmesRoute
+  ConfiguracaoRoute: typeof ConfiguracaoRoute
+  OnusOnuIdRoute: typeof OnusOnuIdRoute
+  OperacoesOpIdRoute: typeof OperacoesOpIdRoute
+  OnusIndexRoute: typeof OnusIndexRoute
+  OperacoesIndexRoute: typeof OperacoesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +130,59 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/alarmes': {
+      id: '/alarmes'
+      path: '/alarmes'
+      fullPath: '/alarmes'
+      preLoaderRoute: typeof AlarmesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/configuracao': {
+      id: '/configuracao'
+      path: '/configuracao'
+      fullPath: '/configuracao'
+      preLoaderRoute: typeof ConfiguracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onus/': {
+      id: '/onus/'
+      path: '/onus'
+      fullPath: '/onus/'
+      preLoaderRoute: typeof OnusIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/onus/$onuId': {
+      id: '/onus/$onuId'
+      path: '/onus/$onuId'
+      fullPath: '/onus/$onuId'
+      preLoaderRoute: typeof OnusOnuIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operacoes/': {
+      id: '/operacoes/'
+      path: '/operacoes'
+      fullPath: '/operacoes/'
+      preLoaderRoute: typeof OperacoesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/operacoes/$opId': {
+      id: '/operacoes/$opId'
+      path: '/operacoes/$opId'
+      fullPath: '/operacoes/$opId'
+      preLoaderRoute: typeof OperacoesOpIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AlarmesRoute: AlarmesRoute,
+  ConfiguracaoRoute: ConfiguracaoRoute,
+  OnusOnuIdRoute: OnusOnuIdRoute,
+  OperacoesOpIdRoute: OperacoesOpIdRoute,
+  OnusIndexRoute: OnusIndexRoute,
+  OperacoesIndexRoute: OperacoesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- All OLT data goes through the `OltApi` interface in `src/lib/olt/client.ts`; screens never call `fetch` or the demo data directly. Why: demo and real mode must share one contract (`src/lib/olt/types.ts`, documented in `docs/contrato-api.md`).
+- Mode is chosen at build time by `VITE_API_MODE` (`real` → `/api/v1` HTTP adapter, anything else → demo adapter). Never fall back from real to demo data on error. Why: an API failure must show as an API failure.
+- Screens load data in the browser with `useQuery` and `QueryState`, not route loaders or server functions. Why: the panel must also run as a static build behind Nginx against the local API, with no Lovable-hosted server.
+- A missing reading is `Metric` with `value: null`, a `quality` and a `reason`; never 0. Stale data keeps the last valid value flagged `stale`.
+- Rules that decide values or permissions (rate math, inventory partitions, role checks, idempotency) are covered in `src/test/olt-rules.test.ts`; update it with any change to them.
+- UI text is Brazilian Portuguese; timestamps are UTC in data and America/Sao_Paulo on screen (`src/lib/olt/format.ts`).

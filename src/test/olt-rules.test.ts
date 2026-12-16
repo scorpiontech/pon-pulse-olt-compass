@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { countsOf, createDemoApi } from "@/lib/olt/demo/adapter";
+import { buildDemoState } from "@/lib/olt/demo/state";
+import { computeRates } from "@/lib/olt/traffic";
+
+const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
+
+describe("taxa do uplink", () => {
+  it("calcula 8 × delta de octetos / delta real de segundos", () => {
+    const pts = computeRates([s(0, 1000n, 500n), s(30_000, 1000n + 3_750_000n, 500n + 375_000n)], 30_000);
+    expect(pts[1]).toMatchObject({ rxBps: 1_000_000, txBps: 100_000, gapReason: null });
+  });
+  it("usa o intervalo real entre amostras", () => {
+    const pts = computeRates([s(0, 0n, 0n), s(40_000, 5_000_000n, 0n)], 30_000);
+    expect(pts[1]?.rxBps).toBe(1_000_000);
+  });
+  it("preserva contadores de 64 bits acima de 2^53", () => {
+    const base = 18_000_000_000_000_000_000n;
+    const pts = computeRates([s(0, base, base), s(30_000, base + 3_750_000n, base)], 30_000);
+    expect(pts[1]?.rxBps).toBe(1_000_000);
+  });
+  it("trata amostra inicial, reinício de contador e troca de ifIndex como lacuna, nunca 0 bps", () => {
+    const pts = computeRates(
+      [s(0, 9000n, 9000n), s(30_000, 100n, 9500n), s(60_000, 200n, 9600n, 18), s(90_000, 300n, 9700n, 18)],
+      30_000,
+    );
+    expect(pts.map((p) => p.rxBps)).toEqual([null, null, null, expect.any(Number)]);
+    expect(pts[0]?.gapReason).toBe("Amostra inicial");
+    expect(pts[1]?.gapReason).toBe("Redução ou reinício de contador");
+    expect(pts[2]?.gapReason).toBe("Mudança de ifIndex");
+  });
+  it("trata amostras ausentes como lacuna", () => {
+    const pts = computeRates([s(0, 0n, 0n), s(120_000, 9000n, 9000n)], 30_000);
+    expect(pts[1]).toMatchObject({ rxBps: null, gapReason: "Amostras ausentes" });
+  });
+});
+
+describe("inventário", () => {
+  const state = buildDemoState(Date.UTC(2026, 11, 16, 19, 0));
+  it("online, offline e desconhecidas particionam as autorizadas", () => {
+    const c = countsOf(state.onus);
+    expect(c.online + c.offline + c.unknown).toBe(c.authorized);
+    expect(c.authorized).toBeGreaterThan(0);
+  });
+  it("descobertas pendentes ficam fora das autorizadas", () => {
+    const serials = new Set(state.onus.map((o) => o.serial));
+    expect(state.discoveries.some((d) => serials.has(d.serial))).toBe(false);
+  });
+  it("ONU sem leitura devolve null com motivo, nunca 0 dBm", () => {
+    const offline = state.onus.filter((o) => o.status === "offline");
+    expect(offline.length).toBeGreaterThan(0);
+    for (const o of offline) {
+      expect(o.rxOnuDbm.value).toBeNull();
+      expect(o.rxOnuDbm.reason).toBeTruthy();
+    }
+  });
+  it("PON sem coleta mantém o último inventário como desatualizado; PON vazia verificada mostra zero", async () => {
+    const pons = await createDemoApi().getPons();
+    const stale = pons.find((p) => p.number === 12);
+    const empty = pons.find((p) => p.number === 16);
+    expect(stale?.counts.quality).toBe("stale");
+    expect(stale?.counts.value?.authorized).toBeGreaterThan(0);
+    expect(empty?.counts).toMatchObject({ quality: "available", value: { authorized: 0 } });
+  });
+});
+
+describe("operações", () => {
+  it("pedido duplicado com a mesma chave gera uma única operação", async () => {
+    const api = createDemoApi();
+    const [d] = await api.getDiscoveries();
+    const p = await api.previewOperation({ kind: "provision", discoveryId: d!.id, profileId: d!.compatibleProfileIds[0]! });
+    const a = await api.createOperation({ previewToken: p.previewToken }, "k1");
+    const b = await api.createOperation({ previewToken: p.previewToken }, "k1");
+    expect(b.id).toBe(a.id);
+    expect((await api.getOperations({ search: a.id })).total).toBe(1);
+  });
+  it("visualizador tem mutações negadas e operador não desprovisiona", async () => {
+    const api = createDemoApi();
+    const onu = (await api.getOnus({ status: "online" })).items[0]!;
+    await api.createSession({ username: "visualizador", password: "x" });
+    await expect(api.acknowledgeAlarm("alm_001")).rejects.toMatchObject({ status: 403 });
+    await expect(api.refreshOnuOptics(onu.id)).rejects.toMatchObject({ status: 403 });
+    await api.createSession({ username: "operador", password: "x" });
+    const p = await api.previewOperation({ kind: "deprovision", onuId: onu.id });
+    expect(p.blockedReason).toContain("administradores");
+    await expect(api.createOperation({ previewToken: p.previewToken, confirmSerial: onu.serial }, "k2")).rejects.toMatchObject({ status: 403 });
+  });
+  it("desprovisionar exige o serial do alvo", async () => {
+    const api = createDemoApi();
+    const onu = (await api.getOnus({ status: "online" })).items[0]!;
+    const p = await api.previewOperation({ kind: "deprovision", onuId: onu.id });
+    await expect(api.createOperation({ previewToken: p.previewToken, confirmSerial: "ERRADO" }, "k3")).rejects.toMatchObject({ code: "serial_mismatch" });
+  });
+});
