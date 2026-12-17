@@ -157,3 +157,6 @@ cd /opt/gtech-olt/backend && sudo npm ci --omit=dev
 sudo /opt/gtech-olt/scripts/migrate.sh
 sudo systemctl start gtech-olt-api gtech-olt-worker
 ```
+
+Para a Etapa 3 (fila de operações), siga `docs/atualizacao-etapa3.md` e, antes de liberar
+qualquer escrita, `docs/homologacao-escrita.md`.

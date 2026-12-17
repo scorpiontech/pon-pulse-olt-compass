@@ -48,8 +48,7 @@ tanto para o adaptador de demonstração quanto para o modo real (`src/lib/olt/h
 
 Outros códigos de erro: `429 too_many_attempts` (login), `403 csrf` e `403 bad_origin`
 (mutações), `409 capability_disabled` (leitura cuja fonte ainda não foi habilitada no
-servidor) e `409 write_disabled` (toda operação de escrita enquanto nenhum fluxo estiver
-homologado).
+servidor) e `409 write_disabled` (tipo de escrita não liberado na configuração local).
 
 ONUs inventariadas sem perfil associado têm `profileId`, `profileName` e `profileVersion`
 nulos; `OnuDetail.thresholds` traz os limites em vigor. `Dashboard.onuState` informa se a
@@ -57,9 +56,20 @@ separação online/offline tem fonte: com `unsupported`, online e offline não s
 
 ## Operações
 
-1. `POST /operations/preview` devolve `previewToken`, validade, alvo, perfil/versão, etapas e,
-   quando a operação não pode seguir, `blockedReason`.
-2. `POST /operations` confirma com o `previewToken` (e `confirmSerial` no desprovisionamento).
-   A mesma `Idempotency-Key` devolve sempre a mesma operação.
+1. `POST /operations/preview` devolve `previewToken`, validade (`PREVIEW_TTL_S`), alvo
+   (serial, modelo, PON, ONU-ID), perfil/versão, `vlan`, etapas e, quando a operação não
+   pode seguir, `blockedReason`. No modo real `steps[].command` é `null`: os comandos ficam
+   no servidor local e só aparecem na etapa depois de executados.
+2. `POST /operations` confirma com o `previewToken` (e `confirmSerial` no
+   desprovisionamento). A prévia vale uma vez, só para quem a gerou; a confirmação confere
+   de novo papel, liberação da escrita, alvo e versão do perfil, e reserva o ONU-ID.
+   Responde `201` na criação e `200` quando a mesma `Idempotency-Key` é repetida.
 3. `GET /operations/:id` mostra o progresso por etapa. Estados finais: `succeeded`, `failed`
-   e `needs_review` (sessão perdida depois do envio; exige reconciliação por leitura).
+   e `needs_review` (resultado não comprovado por leitura). `checks` traz, em separado,
+   `service`, `opticalActivation` e `pppoe`; `recovery` traz o perfil e o estado
+   registrados antes de um desprovisionamento.
+
+Erros de `POST /operations`: `400 invalid_preview`, `400 serial_mismatch`, `403 forbidden`,
+`409 write_disabled`, `409 preview_expired`, `409 preview_used`, `409 idempotency_conflict`,
+`409 target_changed`, `409 profile_changed`, `409 onu_id_taken`, `409 operation_pending` e
+`409 target_unverified` (PON sem inventário recente).

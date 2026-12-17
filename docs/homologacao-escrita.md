@@ -1,0 +1,138 @@
+# Roteiro de homologação das escritas (RP1300-IB)
+
+Este roteiro libera, um tipo por vez, o provisionamento e o desprovisionamento. O código
+**não traz nenhum comando de escrita**: as sequências ficam em `/etc/gtech-olt/worker.env`
+e só devem ser preenchidas com o que foi testado à mão na OLT. Tudo aqui é feito em janela
+combinada, com **ONU de bancada**, nunca com assinante em produção.
+
+O que o servidor faz sozinho em cada operação, e que você vai conferir:
+
+```text
+prévia (API)  → confirmação: papel, validade, alvo, versão do perfil, reserva do ONU-ID
+worker        → 1 relê a OLT (firmware, serial, modo de autenticação, ONU-ID)
+                2 envia a sequência da etapa   3 confere por leitura
+                4 grava a configuração         5 confere a persistência
+queda do Telnet ou reinício no meio de uma escrita → relê a OLT antes de decidir;
+sem resposta clara → "Requer revisão" e nada mais é enviado
+```
+
+## 0. Pré-requisitos
+
+| # | Item | Feito |
+|---|---|---|
+| 0.1 | `docs/testes-vm.md` seções 1 a 3 concluídas; `CAP_INVENTORY=true` em uso | ☐ |
+| 0.2 | VM atualizada conforme `docs/atualizacao-etapa3.md`; backup recente | ☐ |
+| 0.3 | Backup da configuração da OLT feito pelo procedimento do fabricante | ☐ |
+| 0.4 | ONU de bancada disponível, PON e modelo anotados | ☐ |
+| 0.5 | Conta Telnet do painel com permissão para os comandos usados | ☐ |
+
+## 1. Capturar à mão cada comando
+
+Em uma sessão Telnet manual, execute e guarde a saída (redigida) de cada item. Anote a
+sintaxe exata, o modo da CLI em que o comando funciona e a mensagem de erro quando o alvo
+não existe.
+
+| Chave em `worker.env` | O que precisa fazer | Marcadores obrigatórios |
+|---|---|---|
+| `OLT_CLI_DISCOVERY` | Listar ONUs vistas e não autorizadas da PON, em tabela com colunas `Phy-ID` e `Type` | `{pon}` |
+| `OLT_READ_AUTH_MODE` + `_EXPECT` | Mostrar o modo de autenticação da PON; `_EXPECT` é o texto do modo homologado (whitelist física) | `{pon}` |
+| `OLT_WRITE_AUTHORIZE` | Autorizar o serial no ONU-ID informado | `{serial}`, `{onu}` |
+| `OLT_WRITE_SERVICE` | Aplicar o serviço do perfil (VLAN, porta LAN) | `{onu}` |
+| `OLT_READ_SERVICE` + `_EXPECT` | Mostrar o serviço da ONU; `_EXPECT` casa só quando o serviço existe | `{onu}` |
+| `OLT_WRITE_DEAUTHORIZE` | Retirar o serviço e a autorização | `{onu}` |
+| `OLT_WRITE_SAVE` | Gravar a configuração | — |
+| `OLT_READ_PERSISTENCE` + `_EXPECT` (opcional) | Comprovar que a configuração foi gravada | — |
+
+Regras das sequências: comandos separados por `;` (inclua a entrada e a saída do contexto
+da PON quando o comando exigir); marcadores aceitos `{frame} {slot} {pon} {onu} {serial}
+{model} {vlan} {lan} {vlan_mode} {line_profile}`; `_EXPECT` é expressão regular e pode usar
+os mesmos marcadores (ex.: o ONU-ID e a VLAN do alvo). Uma sequência de autorização ou
+remoção sem o marcador do alvo é recusada na partida do worker.
+
+Se a saída de `OLT_CLI_DISCOVERY` não for uma tabela com `Phy-ID` e `Type`, não ligue
+`CAP_DISCOVERY`: o interpretador (`parseDiscovery` em `backend/src/driver/an6001.ts`)
+precisa ser ajustado ao formato real primeiro. Traga a captura para `backend/fixtures/real/`.
+
+## 2. Descobertas (somente leitura)
+
+1. Preencha `OLT_CLI_DISCOVERY`, ligue `CAP_DISCOVERY=true` e reinicie o worker.
+2. Ligue a ONU de bancada sem autorizá-la.
+
+| # | Teste | Esperado | Resultado |
+|---|---|---|---|
+| 2.1 | Dashboard e Operações → Provisionar | A ONU aparece como descoberta, com serial e modelo iguais aos da CLI; fora da soma de autorizadas | |
+| 2.2 | Desligar a ONU e aguardar uma coleta | A descoberta some | |
+| 2.3 | Cortar o Telnet por 5 min | Inventário e descobertas anteriores mantidos, marcados como desatualizados | |
+
+## 3. Provisionamento
+
+1. Crie e homologue o perfil (`docs/atualizacao-etapa3.md`, seção 4).
+2. Preencha as sequências, `WRITE_HOMOLOGATION_REF` e ligue **só** `CAP_PROVISION=true`.
+3. Reinicie o worker; o log deve dizer `escritas liberadas: provisionar`.
+
+| # | Teste | Esperado | Resultado |
+|---|---|---|---|
+| 3.1 | Prévia como operador | Serial/PHY-ID, modelo, PON, ONU-ID livre, perfil com versão e VLAN; nenhum comando enviado à OLT | |
+| 3.2 | Confirmar | Operação na fila; etapas em ordem; releitura antes da primeira escrita | |
+| 3.3 | Conferir na CLI ao final | Serial no ONU-ID da prévia; serviço igual ao perfil; configuração gravada | |
+| 3.4 | Resultado no painel | "Serviço configurado" confirmado; "Ativação óptica" e "Teste PPPoE" em linhas separadas | |
+| 3.5 | PPPoE no concentrador | Sessão do assinante de teste estabelecida (o painel não testa PPPoE) | |
+| 3.6 | Reiniciar a OLT em janela, se o procedimento prever | Cadastro e serviço permanecem | |
+| 3.7 | Clicar duas vezes em Confirmar / reenviar o mesmo pedido | Uma única operação | |
+| 3.8 | Gerar a prévia, autorizar outra ONU à mão no mesmo ONU-ID, confirmar | Interrompida na releitura, "ONU-ID ocupado", nenhuma escrita | |
+| 3.9 | Gerar a prévia, desligar a ONU, aguardar e confirmar | Recusada ("alvo mudou") | |
+| 3.10 | Deixar a prévia passar da validade | Recusada ("a prévia expirou") | |
+| 3.11 | Visualizador tenta confirmar | Botão indisponível; via `curl`, HTTP 403 e linha em `audit_log` | |
+| 3.12 | Perfil com VLAN inexistente na OLT (bancada) | Falha na etapa do serviço; painel mostra a autorização como alteração já aplicada | |
+| 3.13 | Derrubar o Telnet da VM durante a autorização (`ufw`/ACL) | Releitura ao voltar; se a leitura confirmar, segue; senão "Requer revisão" | |
+| 3.14 | `systemctl restart gtech-olt-worker` durante a execução | Ao subir, relê a OLT antes de continuar; nunca repete escrita às cegas | |
+
+## 4. Desprovisionamento
+
+Só depois da seção 3 aprovada. Ligue `CAP_DEPROVISION=true` e reinicie o worker.
+
+| # | Teste | Esperado | Resultado |
+|---|---|---|---|
+| 4.1 | Operador abre Operações | Desprovisionar indisponível; via `curl`, HTTP 403 | |
+| 4.2 | Prévia como administrador | Impacto descrito; exige digitar o serial | |
+| 4.3 | Serial digitado errado | Recusado | |
+| 4.4 | Confirmar com o serial certo | Releitura de serial, PON e ONU-ID; remoção; leitura confirma ausência | |
+| 4.5 | Conferir na CLI | Sem cadastro e sem serviço da ONU; configuração gravada | |
+| 4.6 | Detalhe da operação | "Registro para recuperação" com perfil, versão, VLAN e o serviço lido antes | |
+| 4.7 | Tela da ONU e histórico de operações | Histórico e eventos preservados | |
+| 4.8 | Mover a ONU de ONU-ID à mão entre a prévia e a confirmação | Interrompida na releitura, nenhuma escrita | |
+| 4.9 | Reprovisionar a ONU usando o registro de recuperação | Serviço de volta com o mesmo perfil | |
+
+## 5. Registro
+
+Guarde este quadro preenchido (e as capturas redigidas) junto do backup da VM. O
+identificador abaixo é o valor de `WRITE_HOMOLOGATION_REF`; ele aparece na tela de
+Configuração e nas pré-condições de cada operação.
+
+| Campo | Valor |
+|---|---|
+| Identificador do registro | |
+| Data e janela | |
+| Responsável | |
+| OLT / firmware lido em `show version` | |
+| Revisão de hardware | |
+| Versão do pacote (`gtech-olt-<data>`) | |
+| Tipos liberados | ☐ descobertas ☐ provisionar ☐ desprovisionar |
+| Itens reprovados e providência | |
+
+| Item | Data | Saída redigida (arquivo) | Resultado | Quem conferiu |
+|---|---|---|---|---|
+| 2.1 … 2.3 | | | | |
+| 3.1 … 3.14 | | | | |
+| 4.1 … 4.9 | | | | |
+
+Qualquer mudança de firmware, de sintaxe ou de perfil exige repetir os itens afetados
+antes de manter a escrita ligada (`WRITE_FIRMWARE_MATCH` bloqueia firmware diferente).
+
+## O que foi testado fora da OLT
+
+`backend/test/operations.test.ts` cobre, com banco real e OLT sintética: pedido duplicado,
+ONU-ID ocupado (no painel e na OLT), alvo alterado após a prévia, acesso negado, prévia
+expirada ou de outro usuário, falha parcial, queda do Telnet (com e sem releitura
+conclusiva), reinício do worker e liberação separada de cada escrita. As sequências desses
+testes são sintéticas e **não comprovam** a sintaxe do firmware.

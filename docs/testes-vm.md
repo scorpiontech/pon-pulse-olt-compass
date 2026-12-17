@@ -96,13 +96,13 @@ somente leitura restrita ao IP da VM.
 | Item | O que trazer para habilitar |
 |---|---|
 | Estado online/offline das ONUs | Comando CLI ou tabela SNMP que liste o estado, com captura real |
-| Descobertas pendentes | Comando/tabela de ONUs não autorizadas, com captura real |
+| Descobertas pendentes | `docs/homologacao-escrita.md`, seção 2 (`CAP_DISCOVERY`) |
 | CPU | OID da MIB do equipamento e o escopo da leitura (`SNMP_CPU_OID`, `SNMP_CPU_SCOPE`, `CAP_CPU=true`) |
 | Uptime do sistema | Fonte que identifique o uptime do sistema (não o do agente) |
 | LOS, dying gasp e outros alarmes de ONU | Mensagens reais de syslog/trap: ligue `CAP_SYSLOG=true`, provoque os eventos em ONU de bancada e exporte `alarm_raw_events` para escrever as regras |
 | Tabela de alarmes ativos | Comando/tabela validados, para reconciliar eventos perdidos |
 | TX do módulo PON | Fonte validada (não confundir com RX da OLT por ONU) |
-| Provisionar / desprovisionar | Etapa 3, após homologação registrada de cada comando e verificação |
+| Provisionar / desprovisionar | `docs/homologacao-escrita.md`, seções 3 e 4 (`CAP_PROVISION`, `CAP_DEPROVISION`) |
 
 Traps SNMP não são recebidos nesta etapa; alarmes vêm de `ifOperStatus` (uplink), da saúde
 dos coletores e, quando houver regras, do syslog.

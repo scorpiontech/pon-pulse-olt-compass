@@ -1,0 +1,66 @@
+# Atualização da VM para a Etapa 3
+
+A Etapa 3 acrescenta a fila de operações (provisionar e desprovisionar), a leitura de
+descobertas e a ferramenta de perfis. **Depois da atualização nada muda no comportamento**:
+a coleta continua como estava e as escritas seguem desligadas até você liberar cada tipo
+em `worker.env`, conforme `docs/homologacao-escrita.md`.
+
+## 1. Atualizar
+
+```bash
+sudo /opt/gtech-olt/scripts/backup.sh
+sudo systemctl stop gtech-olt-worker gtech-olt-api
+sudo tar -xzf gtech-olt-<nova data>.tar.gz -C /opt --no-same-owner
+cd /opt/gtech-olt/backend && sudo npm ci --omit=dev
+sudo /opt/gtech-olt/scripts/migrate.sh          # aplica 002_operations.sql
+sudo systemctl start gtech-olt-api gtech-olt-worker
+```
+
+A migração `002_operations.sql` só cria tabela, colunas e índices novos (prévias, vínculo
+da operação a usuário/alvo/perfil, reserva de ONU-ID). Não altera dados de coleta.
+
+## 2. Arquivos de configuração
+
+Os arquivos em `/etc/gtech-olt/` não são sobrescritos. As chaves novas têm valor padrão
+seguro (tudo desligado), então a atualização funciona sem editá-los. Para usar a Etapa 3,
+copie os blocos novos dos modelos:
+
+- `deploy/env/worker.env.example`: bloco "Etapa 3: descobertas e escritas".
+- `deploy/env/api.env.example`: `PREVIEW_TTL_S` (validade da prévia; padrão 300 s).
+
+O worker recusa iniciar se um tipo de escrita for ligado sem as sequências, sem a leitura
+do modo de autenticação ou sem `WRITE_HOMOLOGATION_REF`. A mensagem no
+`journalctl -u gtech-olt-worker` diz o que falta.
+
+## 3. Conferir depois de atualizar
+
+```bash
+systemctl status gtech-olt-api gtech-olt-worker --no-pager
+curl -sk https://olt.gtech.lan/api/v1/health
+journalctl -u gtech-olt-worker -n 20 --no-pager     # "... escritas liberadas: nenhuma"
+```
+
+No painel: Configuração mostra "Modo de escrita: Somente leitura"; em Operações, a prévia
+informa que a escrita não está liberada. As coletas seguem com a mesma saúde de antes.
+
+## 4. Perfis de serviço
+
+O provisionamento usa a versão mais recente de um perfil com homologação registrada:
+
+```bash
+cd /opt/gtech-olt/backend
+sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create Residencial --models <MODELO1>,<MODELO2> --vlan <VLAN> --lan 1'
+sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js approve Residencial 1 "<data, responsável, firmware, nº do registro>"'
+sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js list'
+```
+
+Use em `--models` o texto exato da coluna de tipo/modelo que a OLT mostra. Criar uma nova
+versão invalida as prévias feitas com a anterior.
+
+## 5. Voltar atrás
+
+- Desligar as escritas: `CAP_PROVISION=false` e `CAP_DEPROVISION=false` em `worker.env` e
+  `sudo systemctl restart gtech-olt-worker`. Operações na fila são canceladas sem tocar na
+  OLT; uma operação que já tinha escrito fica como "Requer revisão".
+- Voltar ao pacote anterior: restaure o backup da seção 1 com `scripts/restore.sh` e
+  extraia o pacote antigo. A migração 002 não tem reversão automática.
