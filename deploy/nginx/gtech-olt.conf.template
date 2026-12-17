@@ -9,7 +9,7 @@ server {
 }
 
 server {
-    # Sintaxe aceita pelo Nginx 1.24 do Ubuntu 24.04 (versões novas só avisam que é antiga).
+    # Sintaxe compatível com Nginx 1.18 do Ubuntu 22.04 e 1.24 do Ubuntu 24.04.
     listen 443 ssl http2;
     server_name __SERVER_NAME__;
 

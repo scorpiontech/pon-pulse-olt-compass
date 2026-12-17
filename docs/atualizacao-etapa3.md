@@ -7,10 +7,16 @@ em `worker.env`, conforme `docs/homologacao-escrita.md`.
 
 ## 1. Atualizar
 
+O pacote atual tem como alvo Ubuntu Server 22.04 LTS. Antes de parar os serviços,
+confira o checksum e execute `scripts/check-ubuntu22.sh` do pacote extraído, conforme
+`docs/instalacao.md`, seção 3. Não faça downgrade do sistema operacional ou do PostgreSQL
+sobre uma VM existente: para trocar de sistema, prepare outra VM e restaure um backup
+compatível. Os arquivos de `/etc/gtech-olt/` serão preservados.
+
 ```bash
 sudo /opt/gtech-olt/scripts/backup.sh
 sudo systemctl stop gtech-olt-worker gtech-olt-api
-sudo tar -xzf gtech-olt-<nova data>.tar.gz -C /opt --no-same-owner
+sudo tar -xzf gtech-olt-ubuntu22.04-<nova data>.tar.gz -C /opt --no-same-owner
 cd /opt/gtech-olt/backend && sudo npm ci --omit=dev
 sudo /opt/gtech-olt/scripts/migrate.sh          # aplica 002_operations.sql
 sudo systemctl start gtech-olt-api gtech-olt-worker

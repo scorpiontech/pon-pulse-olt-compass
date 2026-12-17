@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../backend"
 npm ci
 npm run typecheck
-npm test
+npm test -- --maxWorkers=2
 rm -rf dist
 npm run build
 echo "Backend compilado em backend/dist."
