@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { getApi } from "./client";
+import { withOpticalFreshness } from "./optics";
 import type { AlarmQuery, OnuQuery, OperationQuery } from "./types";
 
 /** Dados operacionais envelhecem rápido: revalida sozinho em intervalos curtos. */
@@ -22,8 +23,11 @@ export const q = {
   dashboard: () => queryOptions({ queryKey: ["dashboard"], queryFn: () => getApi().getDashboard(), ...live }),
   pons: () => queryOptions({ queryKey: ["pons"], queryFn: () => getApi().getPons(), ...live }),
   onus: (query: OnuQuery) =>
-    queryOptions({ queryKey: ["onus", query], queryFn: () => getApi().getOnus(query), ...live }),
-  onu: (id: string) => queryOptions({ queryKey: ["onu", id], queryFn: () => getApi().getOnu(id), ...live }),
+    queryOptions({ queryKey: ["onus", query], queryFn: async () => {
+      const page = await getApi().getOnus(query);
+      return { ...page, items: page.items.map((onu) => withOpticalFreshness(onu)) };
+    }, ...live }),
+  onu: (id: string) => queryOptions({ queryKey: ["onu", id], queryFn: async () => withOpticalFreshness(await getApi().getOnu(id)), ...live }),
   optics: (id: string, period: Period) =>
     queryOptions({
       queryKey: ["onu", id, "optics", period],

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { countsOf, createDemoApi } from "@/lib/olt/demo/adapter";
 import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
+import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -61,6 +62,47 @@ describe("inventário", () => {
     expect(stale?.counts.quality).toBe("stale");
     expect(stale?.counts.value?.authorized).toBeGreaterThan(0);
     expect(empty?.counts).toMatchObject({ quality: "available", value: { authorized: 0 } });
+  });
+});
+
+describe("qualidade óptica e alarmes", () => {
+  const now = Date.UTC(2026, 11, 17, 15);
+  const reading = (minutes: number) => ({ value: -21.8, quality: "available" as const, reason: null, source: "Sintética", lastValidAt: new Date(now - minutes * 60_000).toISOString() });
+
+  it("sinaliza óptica com mais de 20 minutos sem alterar o estado online", () => {
+    const onu = buildDemoState(now).onus.find((o) => o.status === "online" && o.statusQuality === "available")!;
+    const result = withOpticalFreshness({ ...onu, rxOnuDbm: reading(21), rxOltDbm: reading(1) }, now);
+    expect(result.status).toBe("online");
+    expect(result.statusQuality).toBe("available");
+    expect(result.rxOnuDbm).toMatchObject({ quality: "stale", value: -21.8, lastValidAt: reading(21).lastValidAt });
+    expect(result.rxOltDbm.quality).toBe("available");
+    expect(opticalFreshness(reading(20), now).quality).toBe("available");
+  });
+
+  it("preserva ausência de leitura e a qualidade informada pela fonte", () => {
+    const absent = { ...reading(40), value: null, quality: "unavailable" as const, reason: "ONU offline" };
+    expect(opticalFreshness(absent, now)).toEqual(absent);
+    const stale = { ...reading(1), quality: "stale" as const, reason: "Coleta sem resposta" };
+    expect(opticalFreshness(stale, now)).toEqual(stale);
+  });
+
+  it("violações críticas do perfil geram alarmes críticos, não avisos", () => {
+    const state = buildDemoState(now);
+    const alarms = state.alarms.filter((a) => a.type === "RX_LOW");
+    expect(alarms.length).toBeGreaterThan(0);
+    for (const alarm of alarms) {
+      expect(alarm.severity).toBe("critical");
+      expect(state.onus.find((o) => o.id === alarm.entityId)?.opticalLevel).toBe("critical");
+    }
+  });
+
+  it("reconhecer mantém o alarme ativo e não normaliza a condição", async () => {
+    const api = createDemoApi();
+    const alarm = (await api.getAlarms({ state: "active" })).items.find((a) => !a.acknowledgedAt)!;
+    const ack = await api.acknowledgeAlarm(alarm.id);
+    expect(ack.acknowledgedAt).toBeTruthy();
+    expect(ack.clearedAt).toBeNull();
+    expect((await api.getAlarms({ state: "active" })).items.some((a) => a.id === alarm.id)).toBe(true);
   });
 });
 

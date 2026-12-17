@@ -254,7 +254,14 @@ function OnusPage() {
                           <TableCell className="text-right">
                             <MetricValue metric={o.rxOltDbm} format={fmtDbm} level={o.opticalLevel} />
                           </TableCell>
-                          <TableCell className="font-mono text-xs text-muted-foreground">{fmtDateTime(o.lastOpticalReadingAt)}</TableCell>
+                          <TableCell className="font-mono text-xs text-muted-foreground">
+                            <div className="space-y-1">
+                              <p>{fmtDateTime(o.lastOpticalReadingAt)}</p>
+                              {[o.rxOnuDbm, o.rxOltDbm, o.txOnuDbm].some((m) => m.quality === "stale") ? (
+                                <Pill tone="warning">Óptica desatualizada</Pill>
+                              ) : null}
+                            </div>
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

@@ -544,7 +544,7 @@ export function buildDemoState(now: number = Date.now()): DemoState {
     .slice(0, 5)
     .forEach((o) => {
       add({
-        severity: "warning",
+        severity: "critical",
         source: "Limite óptico do painel",
         scope: "onu",
         scopeLabel: `ONU ${o.ponLabel}:${o.onuId} · ${o.serial}`,
