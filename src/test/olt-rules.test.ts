@@ -127,6 +127,17 @@ describe("operações", () => {
     expect(p.blockedReason).toContain("administradores");
     await expect(api.createOperation({ previewToken: p.previewToken, confirmSerial: onu.serial }, "k2")).rejects.toMatchObject({ status: 403 });
   });
+  it("serviço, ativação óptica e PPPoE são resultados separados; a remoção guarda o perfil para recuperação", async () => {
+    const api = createDemoApi();
+    const ops = (await api.getOperations({ pageSize: 100 })).items;
+    const done = ops.find((o) => o.kind === "provision" && o.status === "succeeded")!;
+    expect(done.checks.service.state).toBe("confirmed");
+    expect(done.checks.pppoe.state).toBe("not_checked");
+    expect(done.recovery).toBeNull();
+    const removed = ops.find((o) => o.kind === "deprovision")!;
+    expect(removed.recovery?.profile).toEqual(removed.profile);
+    expect(removed.checks.pppoe.state).toBe("not_applicable");
+  });
   it("desprovisionar exige o serial do alvo", async () => {
     const api = createDemoApi();
     const onu = (await api.getOnus({ status: "online" })).items[0]!;

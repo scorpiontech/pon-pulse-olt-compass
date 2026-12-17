@@ -59,6 +59,9 @@ function PreviewView({ p }: { p: OperationPreview }) {
             "Sem perfil associado"
           )}
         </Field>
+        <Field label="VLAN">
+          <span className="font-mono">{p.vlan ?? "—"}</span>
+        </Field>
         <Field label="Prévia válida até">
           <span className="font-mono text-xs">{fmtDateTime(p.expiresAt)}</span>
         </Field>
@@ -304,7 +307,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
         {p ? (
           <PreviewView p={p} />
         ) : (
-          <p className="text-sm text-muted-foreground">A prévia mostra alvo, perfil e etapas sem enviar nada à OLT.</p>
+          <p className="text-sm text-muted-foreground">A prévia mostra alvo, perfil, VLAN e etapas sem enviar nada à OLT. Ela vale por alguns minutos e só para quem a gerou.</p>
         )}
         <div className="mt-4">
           <Button variant={p ? "outline" : "default"} disabled={!request || preview.isPending} onClick={() => request && preview.mutate(request)}>

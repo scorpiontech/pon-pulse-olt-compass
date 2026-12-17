@@ -29,6 +29,8 @@ import {
   rng,
   SRC,
   staleReason,
+  checksFor,
+  recoveryFor,
   summaryFor,
   type DemoPon,
   type DemoState,
@@ -168,6 +170,7 @@ export function createDemoApi(seedNow?: number): OltApi {
       steps,
       appliedChanges: steps.filter((x) => x.status === "ok" && x.kind === "write").map((x) => x.name),
       persistence: !done ? "pending" : status === "succeeded" ? "confirmed" : "not_confirmed",
+      checks: checksFor(rec.op.kind, status),
       summary: done ? summaryFor(rec.op.kind, status) : null,
     };
     if (done) {
@@ -473,6 +476,7 @@ export function createDemoApi(seedNow?: number): OltApi {
           kind: "provision" as const,
           target: { ponId: d.ponId, ponLabel: d.ponLabel, onuId, serial: d.serial, model: d.model },
           profile: { id: profile.id, name: profile.name, version: profile.version },
+          vlan: profile.vlan,
           services: [
             `Autenticação: ${profile.authMode}`,
             `VLAN ${profile.vlan} (${profile.vlanMode}) na porta LAN ${profile.lanPort}`,
@@ -504,12 +508,14 @@ export function createDemoApi(seedNow?: number): OltApi {
         kind: "deprovision" as const,
         target: { ponId: o.ponId, ponLabel: o.ponLabel, onuId: o.onuId, serial: o.serial, model: o.model },
         profile: { id: profile.id, name: profile.name, version: profile.version },
+        vlan: profile.vlan,
         services: [`Perfil em uso: ${o.profileName} v${o.profileVersion}`],
         effect: `Interrompe o serviço do assinante ${o.label} e libera o ONU-ID ${o.onuId} em ${o.ponLabel}.`,
         steps: planFor("deprovision", pon, o.serial, o.model, o.onuId).map(({ okDetail: _ok, ...p }) => p),
         warnings: [
           "Modo demonstração: nenhum comando será enviado à OLT.",
-          "O histórico da ONU é preservado no painel.",
+          "Impacto: o assinante fica sem serviço até um novo provisionamento.",
+          "O perfil aplicado é registrado para recuperação; o histórico da ONU é preservado no painel.",
         ],
         requiresSerialConfirmation: true,
         blockedReason: blocked,
@@ -583,6 +589,8 @@ export function createDemoApi(seedNow?: number): OltApi {
           steps: [],
           appliedChanges: [],
           persistence: "pending",
+          checks: checksFor(p.kind, "queued"),
+          recovery: recoveryFor(p.kind, iso(now), { ponLabel: p.target.ponLabel, onuId: p.target.onuId, model: p.target.model, label: s.onus.find((o) => o.id === pr.onuId)?.label ?? "" }, p.profile, p.vlan),
           summary: null,
         },
       };

@@ -8,6 +8,7 @@ import { ensureOlt } from "../olt.js";
 import { applySyslog } from "./alarms.js";
 import { capabilitiesFor, publishCapabilities } from "./capabilities.js";
 import { collectHealth, collectInventory, collectOnuOptics, opticsSweepTargets, runMaintenance, SOURCES, UplinkCollector } from "./collectors.js";
+import { nextOperation, runOperation, type OperationDeps } from "./operations.js";
 import { OltQueue } from "./queue.js";
 import { Scheduler, type CollectorDef } from "./scheduler.js";
 
@@ -33,7 +34,7 @@ const queue = new OltQueue();
 let session: TelnetSession | null = null;
 let idle: NodeJS.Timeout | null = null;
 
-async function withDriver<T>(fn: (driver: An6001Driver) => Promise<T>): Promise<T> {
+async function withSession<T>(fn: (cli: TelnetSession) => Promise<T>): Promise<T> {
   if (idle) clearTimeout(idle);
   try {
     if (!session) {
@@ -43,7 +44,7 @@ async function withDriver<T>(fn: (driver: An6001Driver) => Promise<T>): Promise<
         await session.execWithSecret(cmd, cfg.OLT_CLI_PREAMBLE_PASSWORD);
       }
     }
-    return await fn(new An6001Driver(session, { frame: cfg.OLT_PON_FRAME, slot: cfg.OLT_PON_SLOT, ponContext: cfg.OLT_CLI_PON_CONTEXT }));
+    return await fn(session);
   } catch (e) {
     // Depois de qualquer erro a sessão pode estar em modo desconhecido: descarta.
     session?.close();
@@ -57,6 +58,9 @@ async function withDriver<T>(fn: (driver: An6001Driver) => Promise<T>): Promise<
   }
 }
 
+const withDriver = <T>(fn: (driver: An6001Driver) => Promise<T>): Promise<T> =>
+  withSession((cli) => fn(new An6001Driver(cli, { frame: cfg.OLT_PON_FRAME, slot: cfg.OLT_PON_SLOT, ponContext: cfg.OLT_CLI_PON_CONTEXT, ...(cfg.CAP_DISCOVERY ? { discovery: cfg.OLT_CLI_DISCOVERY } : {}) })));
+
 let identifiedAt = 0;
 async function inventory() {
   await queue.push("low", () =>
@@ -66,7 +70,7 @@ async function inventory() {
         await db.query("update olts set firmware_reported = $2, hardware_revision = $3, cards = $4, identified_at = now() where id = $1", [oltId, version.firmware, version.hardwareRevision, JSON.stringify(cards)]);
         identifiedAt = Date.now();
       }
-      const r = await collectInventory(db, oltId, driver, stateReason);
+      const r = await collectInventory(db, oltId, driver, stateReason, cfg.CAP_DISCOVERY);
       if (r.failed.length) throw new Error(`${r.failed.length} PON(s) sem resposta válida: ${r.failed.map((f) => `PON ${f.pon} (${f.error})`).join("; ")}`);
     }),
   );
@@ -110,6 +114,41 @@ async function pollJobs() {
       );
   }
 }
+/**
+ * Escritas: a tabela de operações é a fila persistente. Uma por vez, na mesma fila da sessão
+ * Telnet; uma operação interrompida por reinício é retomada primeiro, com releitura da OLT.
+ */
+const opDeps: OperationDeps = {
+  db,
+  oltId,
+  cli: (fn) => withSession(fn),
+  settings: cfg,
+  optics: cfg.CAP_OPTICS ? (pon, onuId) => withDriver((d) => d.opticalInfo(pon, onuId)) : null,
+  stateReason,
+};
+let operationBusy = false;
+async function pollOperations() {
+  if (operationBusy) return;
+  const id = await nextOperation(db, oltId);
+  if (id === null) return;
+  operationBusy = true;
+  void queue
+    .push("high", () => runOperation(opDeps, id))
+    .then(
+      (status) => log(`operação op_${id}: ${status}`),
+      // Erro fora das etapas (ex.: banco): não há como afirmar o estado da OLT.
+      async (e) => {
+        log(`operação op_${id} interrompida: ${e instanceof Error ? e.message : e}`);
+        await db
+          .query("update operations set status = 'needs_review', finished_at = now(), persistence = 'not_confirmed', summary = $2 where id = $1 and status in ('queued', 'running')", [id, "Requer revisão: a execução foi interrompida por erro interno do servidor. Confira o estado na OLT antes de qualquer nova tentativa."])
+          .catch(() => undefined);
+      },
+    )
+    .finally(() => {
+      operationBusy = false;
+    });
+}
+
 // Tarefas que ficaram "running" de uma execução anterior não têm resultado comprovado.
 await db.query("update jobs set status = 'failed', finished_at = now(), error = 'Worker reiniciado durante a tarefa.' where olt_id = $1 and status = 'running'", [oltId]);
 
@@ -128,6 +167,7 @@ const scheduler = new Scheduler(db, oltId, defs, log);
 await scheduler.register();
 scheduler.start();
 const jobTimer = setInterval(() => void pollJobs().catch((e) => log(`fila: ${e.message}`)), 1000);
+const opTimer = setInterval(() => void pollOperations().catch((e) => log(`operações: ${e.message}`)), 1000);
 
 // ---- Syslog: só de origem autorizada na rede de gerência ----
 let syslog: dgram.Socket | null = null;
@@ -145,12 +185,13 @@ if (cfg.CAP_SYSLOG) {
   syslog.bind(cfg.SYSLOG_LISTEN_PORT, cfg.SYSLOG_LISTEN_HOST, () => log(`syslog em ${cfg.SYSLOG_LISTEN_HOST}:${cfg.SYSLOG_LISTEN_PORT}`));
 }
 
-log(`worker iniciado para ${cfg.OLT_NAME}; coletores ativos: ${defs.filter((d) => d.enabled).map((d) => d.id).join(", ")}`);
+log(`worker iniciado para ${cfg.OLT_NAME}; coletores ativos: ${defs.filter((d) => d.enabled).map((d) => d.id).join(", ")}; escritas liberadas: ${[cfg.CAP_PROVISION && "provisionar", cfg.CAP_DEPROVISION && "desprovisionar"].filter(Boolean).join(", ") || "nenhuma"}`);
 
 for (const sig of ["SIGTERM", "SIGINT"] as const)
   process.on(sig, () => {
     scheduler.stop();
     clearInterval(jobTimer);
+    clearInterval(opTimer);
     syslog?.close();
     session?.close();
     snmp?.close();

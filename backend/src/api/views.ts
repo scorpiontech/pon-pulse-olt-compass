@@ -14,6 +14,7 @@ import type {
   Uplink,
 } from "../contract/types.js";
 import { iso } from "../db.js";
+import { initialChecks } from "../operations/plan.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -230,6 +231,8 @@ export function operationView(r: Row, steps: Row[]): Operation {
     steps: steps.map((s) => ({ index: s.idx, name: s.name, kind: s.kind, command: s.command, status: s.status, startedAt: iso(s.started_at), finishedAt: iso(s.finished_at), detail: s.detail })),
     appliedChanges: r.applied_changes,
     persistence: r.persistence,
+    checks: r.checks ?? initialChecks(r.kind),
+    recovery: r.recovery ?? null,
     summary: r.summary,
   };
 }

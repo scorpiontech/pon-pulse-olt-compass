@@ -1,5 +1,6 @@
 import { ParseError, ValidationError } from "./errors.js";
 import type { CommandRunner } from "./telnet.js";
+import { renderCommands } from "./templates.js";
 
 /**
  * Driver da Intelbras/FiberHome AN6001-G16 (firmware informado RP1300-IB).
@@ -131,6 +132,33 @@ export function parseWhitelist(output: string, expected: PonAddress): WhitelistE
   });
 }
 
+export interface DiscoveryEntry {
+  phyId: string;
+  model: string;
+}
+
+/**
+ * Lista de ONUs não autorizadas de uma PON (comando definido na configuração, a homologar).
+ * Exige as colunas de PHY-ID e de tipo; quando a resposta traz slot/PON, eles têm de bater.
+ */
+export function parseDiscovery(output: string, expected: PonAddress): DiscoveryEntry[] {
+  const what = "descobertas";
+  const t = parseTable(output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^(type|model)$/.test(h)));
+  const iPhy = col(t.header, /^phy-?_?id$|^sn$/, what);
+  const iType = col(t.header, /^(type|model)$/, what);
+  const iSlot = t.header.findIndex((h) => /^slot$/.test(h));
+  const iPon = t.header.findIndex((h) => /^pon$/.test(h));
+  const seen = new Set<string>();
+  return t.rows.map((r) => {
+    const phyId = (r[iPhy] as string).toUpperCase();
+    if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado: "${phyId}".`);
+    if ((iSlot >= 0 && Number(r[iSlot]) !== expected.slot) || (iPon >= 0 && Number(r[iPon]) !== expected.pon)) throw new ParseError(`${what}: a resposta não é da PON ${expected.slot}/${expected.pon} consultada.`);
+    if (seen.has(phyId)) throw new ParseError(`${what}: PHY-ID ${phyId} repetido na resposta.`);
+    seen.add(phyId);
+    return { phyId, model: r[iType] as string };
+  });
+}
+
 /** show card info: uma descrição por placa. */
 export function parseCardInfo(output: string): string[] {
   const t = parseTable(output, "show card info", (c) => c.some((h) => /^(slot|card)$/.test(h)));
@@ -173,6 +201,8 @@ export interface DriverSettings {
   frame: number;
   slot: number;
   ponContext: string;
+  /** Sequência de leitura das descobertas; ausente enquanto não homologada. */
+  discovery?: string;
 }
 
 export class An6001Driver {
@@ -194,6 +224,14 @@ export class An6001Driver {
   async whitelist(pon: number): Promise<WhitelistEntry[]> {
     const a = this.address(pon);
     return parseWhitelist(await this.cli.exec(commands.whitelist(a)), a);
+  }
+
+  async discoveries(pon: number): Promise<DiscoveryEntry[]> {
+    if (!this.settings.discovery) throw new ValidationError("Leitura de descobertas não configurada.");
+    const a = this.address(pon);
+    let out = "";
+    for (const cmd of renderCommands(this.settings.discovery, a)) out += `${await this.cli.exec(cmd)}\n`;
+    return parseDiscovery(out, a);
   }
 
   async opticalInfo(pon: number, onuId: number): Promise<OpticalInfo> {

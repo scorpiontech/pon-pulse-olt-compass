@@ -268,6 +268,7 @@ export interface OperationTarget {
 export interface PlannedStep {
   name: string;
   kind: "read" | "write" | "verify";
+  /** No modo real os comandos ficam no servidor local: null até a etapa ser executada. */
   command: string | null;
 }
 
@@ -287,6 +288,8 @@ export interface OperationPreview {
   kind: OperationKind;
   target: OperationTarget;
   profile: { id: string; name: string; version: number } | null;
+  /** VLAN do serviço que o perfil aplica; null quando não há perfil associado. */
+  vlan: number | null;
   services: string[];
   effect: string;
   steps: PlannedStep[];
@@ -309,6 +312,25 @@ export interface OperationStep extends PlannedStep {
   detail: string | null;
 }
 
+/** Resultado de uma conferência feita ao fim da operação. */
+export type CheckState = "confirmed" | "not_confirmed" | "not_checked" | "not_applicable";
+export interface OperationCheck {
+  state: CheckState;
+  detail: string | null;
+}
+/** Serviço configurado, ativação óptica e teste PPPoE são conferências independentes. */
+export interface OperationChecks {
+  service: OperationCheck;
+  opticalActivation: OperationCheck;
+  pppoe: OperationCheck;
+}
+/** O que havia antes de um desprovisionamento, guardado para refazer o serviço. */
+export interface OperationRecovery {
+  recordedAt: string;
+  profile: { id: string; name: string; version: number } | null;
+  settings: string[];
+}
+
 export interface Operation {
   id: string;
   kind: OperationKind;
@@ -326,6 +348,8 @@ export interface Operation {
   steps: OperationStep[];
   appliedChanges: string[];
   persistence: "pending" | "confirmed" | "not_confirmed" | "not_applicable";
+  checks: OperationChecks;
+  recovery: OperationRecovery | null;
   summary: string | null;
 }
 

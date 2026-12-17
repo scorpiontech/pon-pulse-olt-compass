@@ -26,12 +26,14 @@ export interface InventoryResult {
  * Lê a whitelist de cada PON e reconcilia. Uma PON só é alterada quando a resposta dela
  * foi lida e interpretada por completo; em falha, o último inventário fica intacto.
  */
-export async function collectInventory(db: Db, oltId: number, driver: Pick<An6001Driver, "whitelist">, stateReason: string): Promise<InventoryResult> {
+export async function collectInventory(db: Db, oltId: number, driver: Pick<An6001Driver, "whitelist"> & Partial<Pick<An6001Driver, "discoveries">>, stateReason: string, withDiscoveries = false): Promise<InventoryResult> {
   const pons = (await db.query("select id, number, label from pon_ports where olt_id = $1 order by number", [oltId])).rows;
   const result: InventoryResult = { ok: 0, failed: [] };
   for (const pon of pons) {
     try {
       const entries = await driver.whitelist(pon.number);
+      // As duas leituras da PON valem juntas: sem a de descobertas, nada da PON é alterado.
+      const found = withDiscoveries && driver.discoveries ? await driver.discoveries(pon.number) : null;
       await tx(db, async (c) => {
         const current = (await c.query("select id, serial, pon_id, onu_number, model from onus where olt_id = $1 and removed_at is null", [oltId])).rows;
         const bySerial = new Map(current.map((o) => [o.serial as string, o]));
@@ -69,6 +71,15 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
             await c.query("insert into onu_address_history (onu_id, pon_label, onu_number) values ($1, $2, $3)", [o.id, pon.label, e.onuId]);
             await c.query("insert into onu_events (onu_id, kind, message, source) values ($1, 'inventory', $2, $3)", [o.id, `Endereço alterado para ${pon.label}, ONU-ID ${e.onuId}.`, SOURCES.inventory]);
           } else if (o.model !== e.model) await c.query("update onus set model = $2 where id = $1", [o.id, e.model]);
+        }
+        if (found) {
+          // Descoberta é a ONU vista na PON e ainda não autorizada; fica fora da soma do inventário.
+          const pending = found.filter((d) => !serials.has(d.phyId));
+          await c.query("update discoveries set gone_at = now() where olt_id = $1 and pon_id = $2 and gone_at is null and serial <> all($3)", [oltId, pon.id, pending.map((d) => d.phyId)]);
+          for (const d of pending) {
+            const hit = await c.query("update discoveries set last_seen_at = now(), model = $3, pon_id = $4 where olt_id = $1 and serial = $2 and gone_at is null", [oltId, d.phyId, d.model, pon.id]);
+            if (!hit.rowCount) await c.query("insert into discoveries (olt_id, serial, model, pon_id) values ($1, $2, $3, $4)", [oltId, d.phyId, d.model, pon.id]);
+          }
         }
         await c.query("update pon_ports set inventory_at = now(), inventory_attempt_at = now(), inventory_error = null, auth_mode = 'Whitelist física (PHY-ID)' where id = $1", [pon.id]);
       });

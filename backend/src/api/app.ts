@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { z, ZodError } from "zod";
@@ -9,6 +9,7 @@ import type {
   InventoryCounts,
   Metric,
   OnuDetail,
+  OperationKind,
   OperationPreview,
   OpticsHistory,
   OpticsPoint,
@@ -20,7 +21,8 @@ import type {
   TrafficHistory,
   TrafficPoint,
 } from "../contract/types.js";
-import { iso, type Db } from "../db.js";
+import { iso, tx, type Db } from "../db.js";
+import { initialChecks, planFor } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
 import { authenticate, csrfMatches, hasRole, login, revoke, toSession, type AuthContext } from "./auth.js";
 import { HttpError, notFound } from "./errors.js";
@@ -48,7 +50,7 @@ import {
 type Row = Record<string, any>;
 const COOKIE = "gtech_session";
 const MAX_RANGE_MS = 31 * 86400_000;
-const WRITE_DISABLED = "Escritas na OLT estão desabilitadas nesta versão do servidor: nenhum fluxo de escrita foi homologado no firmware.";
+const WRITE_DISABLED = "Este tipo de escrita não está liberado na configuração local.";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -486,49 +488,224 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     return { uplinkId: ids.uplink(id), from: from.toISOString(), to: to.toISOString(), stepSeconds: step, speedBps: u.speed_bps ?? null, source: col?.source ?? "SNMP IF-MIB", points: bucketRates(points, step * 1000) };
   });
 
-  // ---- Operações (escritas desabilitadas nesta etapa) ----
+  // ---- Operações ----
+  // A API só valida, reserva e enfileira: quem fala com a OLT é o worker.
   const previewBody = z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("provision"), discoveryId: z.string(), profileId: z.string() }),
-    z.object({ kind: z.literal("deprovision"), onuId: z.string() }),
+    z.strictObject({ kind: z.literal("provision"), discoveryId: z.string().max(32), profileId: z.string().max(32) }),
+    z.strictObject({ kind: z.literal("deprovision"), onuId: z.string().max(32) }),
   ]);
+  const KIND_LABEL = { provision: "provisionar", deprovision: "desprovisionar" } as const;
+  const minRole = (kind: OperationKind): Role => (kind === "provision" ? "operator" : "admin");
+  const tokenHash = (token: string) => createHash("sha256").update(token).digest();
+  const MAX_ONU_ID = 128;
+
+  /** Motivo pelo qual este tipo de escrita não está liberado na configuração local, ou null. */
+  async function writeOff(kind: OperationKind): Promise<string | null> {
+    const c = (await capabilities()).get(kind);
+    if (c?.state === "verified") return null;
+    return `${WRITE_DISABLED} ${c?.reason ?? NOT_REPORTED}`;
+  }
+  async function ponProblem(pon: Row): Promise<string | null> {
+    const interval = (await collectors()).get("inventory")?.interval_s ?? 90;
+    if (!pon.inventory_at || pon.inventory_error || Date.now() - pon.inventory_at.getTime() > interval * STALE_FACTOR * 1000)
+      return `A PON ${pon.label} está sem inventário válido e recente; o alvo não pode ser conferido.`;
+    return null;
+  }
+  async function freeOnuId(ponId: number): Promise<number | null> {
+    const used = new Set(
+      (
+        await db.query(
+          `select onu_number as n from onus where pon_id = $1 and removed_at is null
+           union select onu_number from operations where pon_id = $1 and kind = 'provision' and status in ('queued', 'running')`,
+          [ponId],
+        )
+      ).rows.map((r) => r.n as number),
+    );
+    for (let n = 1; n <= MAX_ONU_ID; n++) if (!used.has(n)) return n;
+    return null;
+  }
+  const latestVersion = async (profileId: number) =>
+    (await db.query("select pv.*, p.name from profile_versions pv join profiles p on p.id = pv.profile_id where pv.profile_id = $1 order by version desc limit 1", [profileId])).rows[0] as Row | undefined;
 
   app.post("/api/v1/operations/preview", { preHandler: guard("viewer", "gerar prévia") }, async (req): Promise<OperationPreview> => {
     const body = previewBody.parse(req.body);
-    const base = { previewToken: randomBytes(18).toString("base64url"), expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(), steps: [], warnings: ["Nenhum comando será enviado à OLT."], blockedReason: WRITE_DISABLED };
+    const auth = req.auth as AuthContext;
+    const token = randomBytes(24).toString("base64url");
+    const expires = new Date(Date.now() + cfg.PREVIEW_TTL_S * 1000);
+    const blocked: (string | null)[] = [hasRole(auth.user.role, minRole(body.kind)) ? null : body.kind === "provision" ? "Seu papel (visualizador) não permite provisionar." : "Desprovisionamento é restrito a administradores.", await writeOff(body.kind)];
+    const steps = planFor(body.kind).map(({ key: _key, ...p }) => p);
+    const store = (p: { target: Row; ponId: number; onuNumber: number; discoveryId: number | null; onuRef: number | null; profileId: number | null; profileVersion: number | null }) =>
+      db.query(
+        `insert into operation_previews (token_hash, user_id, kind, target, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, expires_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [tokenHash(token), auth.user.id, body.kind, JSON.stringify(p.target), p.ponId, p.onuNumber, p.target["serial"], p.discoveryId, p.onuRef, p.profileId, p.profileVersion, expires],
+      );
+    await db.query("delete from operation_previews where expires_at < now() - interval '1 day'");
+    const busy = async (serial: string) =>
+      (await db.query("select 1 from operations where olt_id = $1 and serial = $2 and status in ('queued', 'running')", [oltId, serial])).rowCount ? "Já existe uma operação pendente para este serial." : null;
+
     if (body.kind === "provision") {
-      const d = (await db.query("select d.*, p.label as pon_label from discoveries d join pon_ports p on p.id = d.pon_id where d.id = $1 and d.olt_id = $2 and d.gone_at is null", [parseId("dsc", body.discoveryId) ?? -1, oltId])).rows[0];
+      const d = (await db.query("select d.*, p.label as pon_label, p.inventory_at, p.inventory_error, p.label from discoveries d join pon_ports p on p.id = d.pon_id where d.id = $1 and d.olt_id = $2 and d.gone_at is null", [parseId("dsc", body.discoveryId) ?? -1, oltId])).rows[0] as Row | undefined;
       if (!d) throw notFound("Descoberta");
-      const profile = await loadProfile(parseId("prf", body.profileId) ?? -1);
-      if (!profile) throw new HttpError(400, "invalid_profile", "Selecione um perfil existente.");
+      const pv = await latestVersion(parseId("prf", body.profileId) ?? -1);
+      if (!pv) throw new HttpError(400, "invalid_profile", "Selecione um perfil existente.");
+      const onuNumber = await freeOnuId(d.pon_id);
+      blocked.push(
+        pv.homologation !== "approved" ? `Perfil não homologado: ${pv.homologation_note || "sem registro de homologação."}` : null,
+        (pv.models as string[]).includes(d.model) ? null : `O perfil não é compatível com o modelo ${d.model}.`,
+        await ponProblem(d),
+        onuNumber === null ? `Não há ONU-ID livre em ${d.pon_label}.` : null,
+        await busy(d.serial),
+      );
+      const target = { ponId: ids.pon(d.pon_id), ponLabel: d.pon_label, onuId: onuNumber ?? 0, serial: d.serial, model: d.model };
+      await store({ target, ponId: d.pon_id, onuNumber: onuNumber ?? 0, discoveryId: d.id, onuRef: null, profileId: pv.profile_id, profileVersion: pv.version });
       return {
-        ...base,
+        previewToken: token,
+        expiresAt: expires.toISOString(),
         kind: "provision",
-        target: { ponId: ids.pon(d.pon_id), ponLabel: d.pon_label, onuId: 0, serial: d.serial, model: d.model },
-        profile: { id: profile.id, name: profile.name, version: profile.version },
-        services: [`Autenticação: ${profile.authMode}`, `VLAN ${profile.vlan} (${profile.vlanMode}) na porta LAN ${profile.lanPort}`],
-        effect: `Autorizaria a ONU ${d.serial} em ${d.pon_label} e aplicaria o serviço do perfil.`,
+        target,
+        profile: { id: ids.profile(pv.profile_id), name: pv.name, version: pv.version },
+        vlan: pv.vlan,
+        services: [`Autenticação: ${pv.auth_mode}`, `VLAN ${pv.vlan} (${pv.vlan_mode}) na porta LAN ${pv.lan_port}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
+        effect: `Autoriza a ONU ${d.serial} em ${d.pon_label} com o ONU-ID ${onuNumber ?? "—"} e aplica o serviço do perfil.`,
+        steps,
+        warnings: [
+          "O ONU-ID é reservado na confirmação; antes de qualquer escrita o servidor relê a OLT e interrompe se o alvo tiver mudado.",
+          "Serviço configurado, ativação óptica e teste PPPoE são conferidos separadamente; o painel não testa PPPoE.",
+        ],
         requiresSerialConfirmation: false,
+        blockedReason: blocked.find((b) => b) ?? null,
       };
     }
     const o = await loadOnu(parseId("onu", body.onuId) ?? -1);
+    const pon = (await db.query("select * from pon_ports where id = $1", [o.pon_id])).rows[0] as Row;
+    blocked.push(o.removed_at ? "A ONU não está mais no inventário." : null, await ponProblem(pon), await busy(o.serial));
+    const target = { ponId: ids.pon(o.pon_id), ponLabel: o.pon_label, onuId: o.onu_number, serial: o.serial, model: o.model };
+    const pv = o.profile_id ? ((await db.query("select * from profile_versions where profile_id = $1 and version = $2", [o.profile_id, o.profile_version])).rows[0] as Row | undefined) : undefined;
+    await store({ target, ponId: o.pon_id, onuNumber: o.onu_number, discoveryId: null, onuRef: o.id, profileId: o.profile_id ?? null, profileVersion: o.profile_version ?? null });
     return {
-      ...base,
+      previewToken: token,
+      expiresAt: expires.toISOString(),
       kind: "deprovision",
-      target: { ponId: ids.pon(o.pon_id), ponLabel: o.pon_label, onuId: o.onu_number, serial: o.serial, model: o.model },
+      target,
       profile: o.profile_id ? { id: ids.profile(o.profile_id), name: o.profile_name, version: o.profile_version } : null,
-      services: [],
-      effect: `Interromperia o serviço da ONU ${o.serial} e liberaria o ONU-ID ${o.onu_number} em ${o.pon_label}.`,
+      vlan: pv?.vlan ?? null,
+      services: [o.profile_id ? `Perfil em uso: ${o.profile_name} v${o.profile_version}` : "ONU sem perfil associado no painel", ...(pv ? [`VLAN ${pv.vlan} (${pv.vlan_mode}) na porta LAN ${pv.lan_port}`] : [])],
+      effect: `Interrompe o serviço do assinante${o.label ? ` ${o.label}` : ""} e libera o ONU-ID ${o.onu_number} em ${o.pon_label}.`,
+      steps,
+      warnings: [
+        "Impacto: o assinante fica sem serviço até um novo provisionamento.",
+        "O perfil aplicado e o estado lido na OLT são registrados para recuperação; o histórico da ONU é preservado.",
+      ],
       requiresSerialConfirmation: true,
+      blockedReason: blocked.find((b) => b) ?? null,
     };
   });
 
-  // Provisionar exige operador; a negativa por papel acontece antes da de escrita desabilitada.
-  app.post("/api/v1/operations", { preHandler: guard("operator", "executar operações na OLT") }, async (req) => {
+  app.post("/api/v1/operations", { preHandler: guard("operator", "executar operações na OLT") }, async (req, reply) => {
+    const auth = req.auth as AuthContext;
     const key = req.headers["idempotency-key"];
     if (typeof key !== "string" || !/^[\w-]{8,128}$/.test(key)) throw new HttpError(400, "invalid_request", "Cabeçalho Idempotency-Key ausente ou inválido.");
-    z.object({ previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional() }).parse(req.body);
-    await audit(req, "operation.create", null, "blocked", { reason: "write_disabled", idempotencyKey: key });
-    throw new HttpError(409, "write_disabled", WRITE_DISABLED);
+    const body = z.strictObject({ previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional() }).parse(req.body);
+    const hash = tokenHash(body.previewToken);
+    const view = async (id: number) => {
+      const row = (await db.query("select * from operations where id = $1", [id])).rows[0] as Row;
+      return operationView(row, (await db.query("select * from operation_steps where operation_id = $1 order by idx", [id])).rows);
+    };
+    const refuse = async (status: number, code: string, message: string, target: string | null = null): Promise<never> => {
+      await audit(req, "operation.create", target, status === 403 ? "denied" : "blocked", { reason: code, idempotencyKey: key });
+      throw new HttpError(status, code, message);
+    };
+    /** Pedido repetido com a mesma chave devolve a mesma operação, sem criar nem enfileirar outra. */
+    const replay = async () => {
+      const dup = (await db.query("select id, user_id, preview_hash from operations where idempotency_key = $1", [key])).rows[0] as Row | undefined;
+      if (!dup) return null;
+      if (dup.user_id !== auth.user.id || !dup.preview_hash || !(dup.preview_hash as Buffer).equals(hash))
+        return refuse(409, "idempotency_conflict", "Esta chave de idempotência já foi usada em outro pedido.");
+      return view(dup.id);
+    };
+    const again = await replay();
+    if (again) return again;
+
+    const pv = (await db.query("select * from operation_previews where token_hash = $1", [hash])).rows[0] as Row | undefined;
+    // A prévia vale só para quem a gerou.
+    if (!pv || pv.user_id !== auth.user.id) return refuse(400, "invalid_preview", "Prévia não encontrada. Gere uma nova prévia.");
+    const kind = pv.kind as OperationKind;
+    const targetId = `${pv.serial}@${pv.target.ponLabel}:${pv.onu_number}`;
+    if (!hasRole(auth.user.role, minRole(kind))) return refuse(403, "forbidden", `Seu papel não permite ${KIND_LABEL[kind]}.`, targetId);
+    const off = await writeOff(kind);
+    if (off) return refuse(409, "write_disabled", off, targetId);
+    if (pv.used_at) return refuse(409, "preview_used", "Esta prévia já foi confirmada. Gere uma nova prévia.", targetId);
+    if (pv.expires_at.getTime() < Date.now()) return refuse(409, "preview_expired", "A prévia expirou. Gere uma nova prévia.", targetId);
+    if (kind === "deprovision" && body.confirmSerial?.trim().toUpperCase() !== pv.serial) return refuse(400, "serial_mismatch", "O serial digitado não confere com o alvo.", targetId);
+
+    let created: number;
+    try {
+      created = await tx(db, async (c) => {
+        const pon = (await c.query("select * from pon_ports where id = $1", [pv.pon_id])).rows[0] as Row;
+        const stale = await ponProblem(pon);
+        if (stale) throw new HttpError(409, "target_unverified", stale);
+        let profile: Row | null = null;
+        let recovery: Row | null = null;
+        const preconditions: string[] = ["Prévia válida, vinculada ao solicitante, ao alvo e à versão do perfil"];
+        if (kind === "provision") {
+          const d = (await c.query("select * from discoveries where id = $1 and gone_at is null", [pv.discovery_id])).rows[0] as Row | undefined;
+          if (!d || d.serial !== pv.serial || d.pon_id !== pv.pon_id) throw new HttpError(409, "target_changed", "O alvo mudou depois da prévia: a descoberta não está mais pendente nesta PON. Gere uma nova prévia.");
+          if ((await c.query("select 1 from onus where olt_id = $1 and serial = $2 and removed_at is null", [oltId, pv.serial])).rowCount)
+            throw new HttpError(409, "target_changed", "O alvo mudou depois da prévia: o serial já está no inventário. Gere uma nova prévia.");
+          const latest = (await c.query("select pv.*, p.name from profile_versions pv join profiles p on p.id = pv.profile_id where pv.profile_id = $1 order by version desc limit 1", [pv.profile_id])).rows[0] as Row | undefined;
+          if (!latest || latest.version !== pv.profile_version) throw new HttpError(409, "profile_changed", "O perfil mudou de versão depois da prévia. Gere uma nova prévia.");
+          if (latest.homologation !== "approved" || !(latest.models as string[]).includes(pv.target.model)) throw new HttpError(409, "profile_changed", "O perfil deixou de estar homologado para este modelo. Gere uma nova prévia.");
+          if (pv.onu_number < 1 || (await c.query("select 1 from onus where pon_id = $1 and onu_number = $2 and removed_at is null", [pv.pon_id, pv.onu_number])).rowCount)
+            throw new HttpError(409, "onu_id_taken", `O ONU-ID ${pv.onu_number} não está mais livre em ${pv.target.ponLabel}. Gere uma nova prévia.`);
+          profile = { id: ids.profile(latest.profile_id), name: latest.name, version: latest.version };
+          preconditions.push("Descoberta pendente na PON informada", `Perfil ${latest.name} v${latest.version} homologado e compatível com o modelo`, `ONU-ID ${pv.onu_number} reservado sem conflito no painel`);
+        } else {
+          const o = (await c.query(`${ONU_SELECT} where o.id = $1 and o.removed_at is null`, [pv.onu_ref])).rows[0] as Row | undefined;
+          if (!o || o.serial !== pv.serial || o.pon_id !== pv.pon_id || o.onu_number !== pv.onu_number || (o.profile_version ?? null) !== (pv.profile_version ?? null))
+            throw new HttpError(409, "target_changed", "O alvo mudou depois da prévia: serial, PON, ONU-ID ou perfil não conferem mais. Gere uma nova prévia.");
+          const applied = o.profile_id ? ((await c.query("select * from profile_versions where profile_id = $1 and version = $2", [o.profile_id, o.profile_version])).rows[0] as Row) : null;
+          profile = o.profile_id ? { id: ids.profile(o.profile_id), name: o.profile_name, version: o.profile_version } : null;
+          recovery = {
+            recordedAt: new Date().toISOString(),
+            profile,
+            settings: [
+              `Endereço: ${pv.target.ponLabel}, ONU-ID ${o.onu_number}, modelo ${o.model}${o.label ? `, identificação "${o.label}"` : ""}`,
+              ...(applied ? [`Serviço do perfil: VLAN ${applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
+            ],
+          };
+          preconditions.push("ONU presente no inventário com o serial informado", "Serial confirmado pelo solicitante", "Perfil aplicado registrado para recuperação");
+        }
+        const id = (
+          await c.query(
+            `insert into operations (olt_id, kind, status, simulated, target, profile, requested_by_name, requested_by_role, idempotency_key, preconditions,
+                                     user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks)
+             values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) returning id`,
+            [oltId, kind, JSON.stringify(pv.target), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind))],
+          )
+        ).rows[0].id as number;
+        for (const [i, st] of planFor(kind).entries())
+          await c.query("insert into operation_steps (operation_id, idx, key, name, kind, status) values ($1, $2, $3, $4, $5, 'pending')", [id, i + 1, st.key, st.name, st.kind]);
+        await c.query("update operation_previews set used_at = now() where token_hash = $1", [hash]);
+        return id;
+      });
+    } catch (e) {
+      const pg = e as { code?: string; constraint?: string };
+      if (pg.code === "23505") {
+        // Dois envios simultâneos do mesmo pedido: o segundo recebe a operação do primeiro.
+        if (pg.constraint === "operations_idempotency_key_key") {
+          const same = await replay();
+          if (same) return same;
+        }
+        if (pg.constraint === "operations_onu_id_reserved_idx") return refuse(409, "onu_id_taken", `O ONU-ID ${pv.onu_number} acabou de ser reservado por outra operação. Gere uma nova prévia.`, targetId);
+        if (pg.constraint === "operations_preview_idx") return refuse(409, "preview_used", "Esta prévia já foi confirmada. Gere uma nova prévia.", targetId);
+        return refuse(409, "operation_pending", "Já existe uma operação pendente para este serial.", targetId);
+      }
+      if (e instanceof HttpError) return refuse(e.status, e.code, e.message, targetId);
+      throw e;
+    }
+    await audit(req, "operation.create", `op_${created}`, "queued", { kind, target: targetId, profileVersion: pv.profile_version, idempotencyKey: key });
+    return reply.status(201).send(await view(created));
   });
 
   app.get("/api/v1/operations", read, async (req) => {
@@ -573,7 +750,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     for (const v of versions) byProfile.set(v.profile_id, [...(byProfile.get(v.profile_id) ?? []), v]);
     return {
       mode: "real",
-      writeMode: "read_only",
+      writeMode: (await capabilities()).get("provision")?.state === "verified" || (await capabilities()).get("deprovision")?.state === "verified" ? "enabled" : "read_only",
       olt: { name: olt.name, model: olt.model, firmwareReported: olt.firmware_reported ?? "não identificado", hardwareRevision: olt.hardware_revision, cards: olt.cards },
       capabilities: [...(await capabilities()).values()].map(capabilityView),
       collectors: cols.map((c) => collectorView(c, now)),

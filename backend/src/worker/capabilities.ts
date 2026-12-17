@@ -4,13 +4,17 @@ import type { Db } from "../db.js";
 
 const PENDING = "Aguardando MIB aplicável ou captura real na RP1300-IB que comprove a fonte.";
 const OFF = (flag: string) => `Desligada na configuração do servidor (${flag}). Ligue somente depois de conferir a resposta real do equipamento.`;
-const WRITE_OFF = "Escrita desabilitada: o comando e a verificação correspondentes ainda não foram homologados neste firmware.";
+const WRITE_OFF = "Escrita desabilitada.";
 
 /** Capacidades por operação, conforme a configuração local do worker. */
 export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
   const read = (id: string, label: string, on: boolean, source: string, flag: string): Capability => ({ id, label, kind: "read", state: on ? "verified" : "unverified", source: on ? source : null, reason: on ? null : OFF(flag) });
   const never = (id: string, label: string, reason = PENDING): Capability => ({ id, label, kind: "read", state: "unverified", source: null, reason });
-  const write = (id: string, label: string, reason = WRITE_OFF): Capability => ({ id, label, kind: "write", state: "disabled", source: null, reason });
+  const blocked = (id: string, label: string, reason: string): Capability => ({ id, label, kind: "write", state: "disabled", source: null, reason });
+  const write = (id: string, label: string, on: boolean, flag: string): Capability =>
+    on
+      ? { id, label, kind: "write", state: "verified", source: `Sequência homologada (registro: ${cfg.WRITE_HOMOLOGATION_REF})`, reason: null }
+      : blocked(id, label, `${WRITE_OFF} Liberação: ${flag} na configuração local, depois da homologação registrada.`);
   return [
     read("uplink", "Tráfego do uplink", cfg.CAP_UPLINK, "SNMP IF-MIB (ifHCInOctets/ifHCOutOctets)", "CAP_UPLINK"),
     read("agent_uptime", "Tempo do agente SNMP", cfg.CAP_AGENT_UPTIME, "SNMP sysUpTime.0", "CAP_AGENT_UPTIME"),
@@ -19,14 +23,14 @@ export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
     read("cpu", "CPU", cfg.CAP_CPU, `SNMP ${cfg.SNMP_CPU_OID ?? ""}`.trim(), "CAP_CPU"),
     read("syslog", "Recebimento de syslog", cfg.CAP_SYSLOG, `UDP ${cfg.SYSLOG_LISTEN_PORT}`, "CAP_SYSLOG"),
     never("onu_state", "Estado online/offline das ONUs"),
-    never("discoveries", "Descobertas pendentes"),
+    read("discoveries", "Descobertas pendentes", cfg.CAP_DISCOVERY, "Telnet: leitura de ONUs não autorizadas", "CAP_DISCOVERY"),
     never("sys_uptime", "Uptime do sistema", "Só o tempo do agente SNMP (sysUpTime.0) tem fonte; o uptime do sistema aguarda fonte validada."),
     never("active_alarms", "Tabela de alarmes ativos"),
     never("alarm_events", "Eventos de alarme das ONUs (LOS, dying gasp)", "As mensagens de syslog/trap do firmware ainda não foram capturadas; sem evidência, esses tipos não são exibidos."),
-    write("provision", "Provisionar ONU"),
-    write("deprovision", "Desprovisionar ONU"),
-    write("batch", "Operações em lote", "Bloqueadas neste MVP."),
-    write("global", "Alterações globais de PON, VLAN e uplink", "Bloqueadas neste MVP."),
+    write("provision", "Provisionar ONU", cfg.CAP_PROVISION, "CAP_PROVISION"),
+    write("deprovision", "Desprovisionar ONU", cfg.CAP_DEPROVISION, "CAP_DEPROVISION"),
+    blocked("batch", "Operações em lote", "Bloqueadas neste MVP."),
+    blocked("global", "Alterações globais de PON, VLAN e uplink", "Bloqueadas neste MVP."),
   ];
 }
 

@@ -102,11 +102,11 @@ describe.skipIf(!TEST_DB)("API local", () => {
       expect(audit.rows[0].n).toBe(3);
     });
 
-    it("escritas na OLT ficam desabilitadas até para administrador", async () => {
+    it("sem prévia válida nada é criado nem enfileirado, nem para administrador", async () => {
       const s = await signIn("chefe");
       const res = await post("/api/v1/operations", s, { previewToken: "qualquer" }, { "idempotency-key": "chave-0002" });
-      expect(res.statusCode).toBe(409);
-      expect(res.json().error.code).toBe("write_disabled");
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("invalid_preview");
       expect((await t.db.query("select count(*)::int as n from operations")).rows[0].n).toBe(0);
       expect((await t.db.query("select count(*)::int as n from jobs")).rows[0].n).toBe(0);
     });

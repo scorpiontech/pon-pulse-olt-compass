@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkWriteSettings } from "./driver/templates.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -40,6 +41,8 @@ const apiSchema = z.object({
   OPTICS_RX_OLT_WARN_DBM: num(-27),
   OPTICS_RX_OLT_CRIT_DBM: num(-29),
   OPTICS_REFRESH_MIN_INTERVAL_S: int(30, 1, 3600),
+  /** Validade da prévia de uma operação de escrita. */
+  PREVIEW_TTL_S: int(300, 30, 3600),
   RETENTION_RAW_DAYS: int(30, 1, 3650),
   RETENTION_AGG_DAYS: int(365, 1, 3650),
 });
@@ -84,6 +87,32 @@ const workerSchema = z.object({
   CAP_INVENTORY: bool(false),
   CAP_OPTICS: bool(false),
   CAP_SYSLOG: bool(false),
+
+  // ---- Etapa 3: descobertas e escritas, desligadas até a homologação registrada ----
+  CAP_DISCOVERY: bool(false),
+  /** Leitura das ONUs não autorizadas de uma PON; {frame}, {slot} e {pon}. A homologar. */
+  OLT_CLI_DISCOVERY: z.string().default(""),
+  /** Cada tipo de escrita é liberado separadamente. */
+  CAP_PROVISION: bool(false),
+  CAP_DEPROVISION: bool(false),
+  /** Identificação do registro de homologação (data, responsável, firmware). Obrigatória para liberar escrita. */
+  WRITE_HOMOLOGATION_REF: z.string().default(""),
+  /** O firmware lido em "show version" precisa casar com esta expressão antes de qualquer escrita. */
+  WRITE_FIRMWARE_MATCH: z.string().default("RP1300"),
+  /** Leitura do modo de autenticação da PON e o texto esperado (expressão regular) para a sequência homologada. */
+  OLT_READ_AUTH_MODE: z.string().default(""),
+  OLT_READ_AUTH_MODE_EXPECT: z.string().default(""),
+  /** Sequências homologadas, comandos separados por ";". Ficam só neste processo. */
+  OLT_WRITE_AUTHORIZE: z.string().default(""),
+  OLT_WRITE_SERVICE: z.string().default(""),
+  OLT_WRITE_DEAUTHORIZE: z.string().default(""),
+  OLT_WRITE_SAVE: z.string().default(""),
+  /** Leitura que comprova o serviço e o texto esperado na resposta. */
+  OLT_READ_SERVICE: z.string().default(""),
+  OLT_READ_SERVICE_EXPECT: z.string().default(""),
+  /** Leitura que comprova a persistência (opcional: sem ela a persistência fica "não confirmada"). */
+  OLT_READ_PERSISTENCE: z.string().default(""),
+  OLT_READ_PERSISTENCE_EXPECT: z.string().default(""),
 
   INTERVAL_UPLINK_S: int(30, 5, 3600),
   INTERVAL_HEALTH_S: int(60, 10, 3600),
@@ -140,6 +169,8 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     throw new Error("Configuração inválida: SNMP 2c exige SNMP_COMMUNITY.");
   if ((c.CAP_INVENTORY || c.CAP_OPTICS) && (!c.OLT_TELNET_USER || !c.OLT_TELNET_PASSWORD))
     throw new Error("Configuração inválida: coletas por Telnet exigem OLT_TELNET_USER e OLT_TELNET_PASSWORD.");
+  if (c.CAP_DISCOVERY && !c.CAP_INVENTORY) throw new Error("Configuração inválida: CAP_DISCOVERY exige CAP_INVENTORY.");
+  for (const problem of checkWriteSettings(c)) throw new Error(`Configuração inválida: ${problem}`);
   if (c.CAP_CPU && !c.SNMP_CPU_OID) throw new Error("Configuração inválida: CAP_CPU exige SNMP_CPU_OID validado.");
   return { ...c, uplinks: parseUplinks(c.UPLINKS) };
 }

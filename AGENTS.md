@@ -38,7 +38,9 @@ use the editor.
 - Rules that decide values or permissions (rate math, inventory partitions, role checks, idempotency) are covered in `src/test/olt-rules.test.ts`; update it with any change to them.
 - `backend/` is a separate npm package (Fastify API + worker, PostgreSQL, raw SQL migrations in `backend/migrations`) deployed on the user's VM; it never uses Lovable Cloud. Why: the install must run with its own database and auth.
 - The contract is authored in `src/lib/olt/types.ts` and copied by `scripts/sync-contract.sh` to `backend/src/contract/`; a backend test fails on drift.
-- Only the worker process holds OLT credentials and talks to the OLT; the API reads PostgreSQL and enqueues `jobs`. Telnet work goes through `OltQueue` (one task at a time, operator requests first).
-- Every OLT read is gated by a `CAP_*` flag, off by default until checked against real captures in `backend/fixtures/real`; an unparseable response is a `ParseError`, never empty or zero. Writes stay disabled until stage 3.
+- Only the worker process holds OLT credentials and talks to the OLT; the API reads PostgreSQL and enqueues `jobs` (reads) or `operations` rows (writes, the persistent write queue). Telnet work goes through `OltQueue` (one task at a time, operator requests first).
+- Every OLT read is gated by a `CAP_*` flag, off by default until checked against real captures in `backend/fixtures/real`; an unparseable response is a `ParseError`, never empty or zero.
+- OLT write commands are not in code: they are `OLT_WRITE_*`/`OLT_READ_*` templates in the worker's local config, each write kind gated by its own flag (`CAP_PROVISION`, `CAP_DEPROVISION`) plus a homologation reference. Why: only sequences proven on the real firmware may run.
+- A write step is never re-sent blindly: after a Telnet drop or worker restart `runOperation` (`backend/src/worker/operations.ts`) re-reads the OLT, and an unclear result ends as `needs_review`. Cases are covered in `backend/test/operations.test.ts`.
 - The static panel for Nginx is built with `scripts/build-static.sh` (`STATIC_BUILD=1`, SPA shell `dist/client/_shell.html`); the Lovable build is unchanged.
 - UI text is Brazilian Portuguese; timestamps are UTC in data and America/Sao_Paulo on screen (`src/lib/olt/format.ts`).

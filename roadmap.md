@@ -1,18 +1,16 @@
-# Etapa 2 — validação e pacote de instalação
+# Etapa 3 — fila e orquestração de escrita
 
-- [x] Executar os testes do painel: 17 testes aprovados.
-- [x] Executar os testes da API e do worker com PostgreSQL local: 54 testes aprovados.
-- [x] Gerar o painel estático em modo real e compilar o backend.
-- [x] Montar e inspecionar o pacote para instalação com Nginx.
-- [x] Validar o pacote extraído com dependências de produção, banco limpo, migração, login, inventário, dashboard e ponto de saúde da API.
-- [x] Disponibilizar `gtech-olt-20261217-1644.tar.gz` nos Arquivos do usuário.
-
-## Concluído anteriormente
-
-- [x] Sinalizar óptica desatualizada independentemente do status da ONU, na lista e no detalhe.
-- [x] Corrigir a severidade dos alarmes ópticos críticos de demonstração.
-- [x] Conferir os ajustes no preview e validar a compilação.
+- [ ] Contrato: verificações separadas (serviço, ativação óptica, PPPoE), registro de recuperação e VLAN na prévia.
+- [ ] Migração 002: prévias, reserva de ONU-ID, vínculo da operação a usuário/alvo/perfil.
+- [ ] API: prévia com validade, confirmação vinculada, idempotência, papéis e liberação por tipo de escrita.
+- [ ] Worker: fila persistente de uma escrita por vez, releitura antes/depois, recuperação após queda ou reinício.
+- [ ] Leitura de descobertas e do modo de autenticação (configuráveis, desligadas por padrão).
+- [ ] Ferramenta de perfis (criar versão e registrar homologação).
+- [ ] Telas: prévia, resultado com as três verificações, recuperação.
+- [ ] Testes: duplicado, ONU-ID ocupado, alvo alterado, acesso negado, falha parcial, queda do Telnet, reinício do worker.
+- [ ] Documentos: atualização da VM e roteiro de homologação com registro.
+- [ ] Gerar e conferir o pacote atualizado.
 
 ## Fora deste ambiente
 
-- [ ] Instalar na VM e executar os testes com a OLT real, seguindo `docs/instalacao.md` e `docs/testes-vm.md` do pacote.
+- [ ] Instalar/atualizar na VM e homologar leituras e escritas na OLT real (`docs/instalacao.md`, `docs/testes-vm.md`, `docs/homologacao-escrita.md`).

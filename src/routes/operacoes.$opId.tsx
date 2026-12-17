@@ -5,7 +5,7 @@ import { Field, OpStatusPill, PageHeader, Panel, Pill, QueryState, STEP_STATUS }
 import { ROLE_LABEL } from "@/components/olt/app-shell";
 import { fmtDateTime } from "@/lib/olt/format";
 import { q } from "@/lib/olt/queries";
-import type { Operation, StepStatus } from "@/lib/olt/types";
+import type { CheckState, Operation, OperationCheck, StepStatus } from "@/lib/olt/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/operacoes/$opId")({
@@ -37,6 +37,26 @@ const RESULT: Record<Operation["status"], string> = {
   failed: "border-destructive/50 bg-destructive/10",
   needs_review: "border-warning/50 bg-warning/10",
 };
+
+const CHECK: Record<CheckState, ["success" | "warning" | "muted", string]> = {
+  confirmed: ["success", "Confirmado"],
+  not_confirmed: ["warning", "Não confirmado"],
+  not_checked: ["muted", "Não verificado"],
+  not_applicable: ["muted", "Não se aplica"],
+};
+
+function CheckRow({ label, check, testId }: { label: string; check: OperationCheck; testId: string }) {
+  const [tone, text] = CHECK[check.state];
+  return (
+    <li className="px-4 py-3" data-testid={testId}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm">{label}</p>
+        <Pill tone={tone}>{text}</Pill>
+      </div>
+      {check.detail ? <p className="mt-1 text-xs text-muted-foreground">{check.detail}</p> : null}
+    </li>
+  );
+}
 
 function View({ op }: { op: Operation }) {
   return (
@@ -77,6 +97,31 @@ function View({ op }: { op: Operation }) {
         </Panel>
 
         <div className="space-y-5">
+          <Panel title="Verificações">
+            <ul className="divide-y">
+              <CheckRow label={op.kind === "provision" ? "Serviço configurado na OLT" : "Remoção dos vínculos na OLT"} check={op.checks.service} testId="check-service" />
+              <CheckRow label="Ativação óptica da ONU" check={op.checks.opticalActivation} testId="check-optical" />
+              <CheckRow label="Teste PPPoE" check={op.checks.pppoe} testId="check-pppoe" />
+            </ul>
+            <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">Cada item é conferido em separado: serviço configurado não significa ONU ativa nem sessão PPPoE estabelecida.</p>
+          </Panel>
+
+          {op.recovery ? (
+            <Panel title="Registro para recuperação">
+              <dl className="grid grid-cols-2 gap-4 p-4">
+                <Field label="Perfil aplicado">{op.recovery.profile ? `${op.recovery.profile.name} v${op.recovery.profile.version}` : "Sem perfil associado"}</Field>
+                <Field label="Registrado em">
+                  <span className="font-mono text-xs">{fmtDateTime(op.recovery.recordedAt)}</span>
+                </Field>
+              </dl>
+              <ul className="list-inside list-disc space-y-1 break-words border-t p-4 text-sm">
+                {op.recovery.settings.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+
           <Panel title="Alterações já aplicadas">
             {op.appliedChanges.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">Nenhuma alteração aplicada{op.finishedAt ? "." : " até agora."}</p>

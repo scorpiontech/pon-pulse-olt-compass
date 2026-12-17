@@ -6,7 +6,9 @@ import type {
   Onu,
   OnuStatus,
   Operation,
+  OperationChecks,
   OperationPreview,
+  OperationRecovery,
   OperationStep,
   OpticalLevel,
   OpticalThresholds,
@@ -337,9 +339,40 @@ function finishedOp(
       steps,
       appliedChanges: applied,
       persistence: status === "succeeded" ? "confirmed" : "not_confirmed",
+      checks: checksFor(kind, status),
+      recovery: recoveryFor(kind, iso(start - 4000), onu, profile, s.profiles.find((p) => p.id === onu.profileId)?.vlan ?? null),
       summary: summaryFor(kind, status),
     },
   });
+}
+
+const PPPOE_NOTE = "O painel não testa PPPoE: confirme a sessão do assinante no concentrador.";
+/** Serviço, ativação óptica e PPPoE são conferências independentes. */
+export function checksFor(kind: Operation["kind"], status: Operation["status"]): OperationChecks {
+  const na = { state: "not_applicable" as const, detail: "Não se aplica à remoção." };
+  const waiting = { state: "not_checked" as const, detail: "Aguardando a execução." };
+  const service =
+    status === "succeeded"
+      ? { state: "confirmed" as const, detail: kind === "provision" ? "Serviço configurado na OLT, conferido por leitura (simulado)." : "Vínculos removidos, conferido por leitura (simulado)." }
+      : status === "failed" || status === "needs_review"
+        ? { state: "not_confirmed" as const, detail: "A operação não chegou à conferência do serviço." }
+        : waiting;
+  if (kind === "deprovision") return { service, opticalActivation: na, pppoe: na };
+  return {
+    service,
+    opticalActivation:
+      status === "succeeded" ? { state: "confirmed", detail: "ONU respondeu à leitura óptica (simulado)." } : status === "queued" || status === "running" ? waiting : { state: "not_checked", detail: "Não verificada." },
+    pppoe: { state: "not_checked", detail: PPPOE_NOTE },
+  };
+}
+
+export function recoveryFor(kind: Operation["kind"], at: string, onu: Pick<Onu, "ponLabel" | "onuId" | "model" | "label">, profile: { id: string; name: string; version: number } | null, vlan: number | null): OperationRecovery | null {
+  if (kind !== "deprovision") return null;
+  return {
+    recordedAt: at,
+    profile,
+    settings: [`Endereço: ${onu.ponLabel}, ONU-ID ${onu.onuId}, modelo ${onu.model}${onu.label ? `, identificação "${onu.label}"` : ""}`, vlan ? `Serviço do perfil: VLAN ${vlan}` : "Sem perfil associado no painel"],
+  };
 }
 
 export function preconditionsFor(kind: Operation["kind"]): string[] {
