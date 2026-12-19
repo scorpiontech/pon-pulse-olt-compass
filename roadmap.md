@@ -1,11 +1,11 @@
-# Pacote para Ubuntu Server 22.04 LTS
+# Leituras da OLT real (AN6001-G16, RP1300-IB)
 
-- [x] Atualizar requisitos, instruções de instalação e atualização sem alterar coleta ou permissões.
-- [x] Incluir conferência prévia, identificação do alvo e checksum no pacote.
-- [x] Validar 6 testes de requisitos, 18 do painel e 83 da API/worker com Node.js 22.16 e PostgreSQL 14.18.
-- [x] Gerar e conferir gtech-olt-ubuntu22.04-20261217-184952.tar.gz e checksum; pacote extraído com dependências de produção, migrações repetíveis, login e leituras HTTP em modo real somente leitura.
+- [x] Guardar as capturas reais de 2026-12-19 (versão, placas, whitelist vazia) como referência de teste.
+- [x] Ajustar os interpretadores ao formato real, mantendo resposta incompleta como erro.
+- [ ] Validar testes do painel e da API/worker e gerar o pacote atualizado para Ubuntu 22.04.
 
 ## Fora deste ambiente
 
-- [ ] Instalar e conferir serviços na VM Ubuntu 22.04 do usuário.
-- [ ] Homologar leituras e escritas na OLT real; escritas permanecem desligadas até lá.
+- [ ] Atualizar a VM com o pacote novo, repetir o `probe` e só então ligar `CAP_INVENTORY`.
+- [ ] Capturar a whitelist com ONU cadastrada e a leitura óptica quando houver a primeira ONU.
+- [ ] Homologar SNMP (uplinks) e as escritas; escritas permanecem desligadas até lá.

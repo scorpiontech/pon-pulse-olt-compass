@@ -77,6 +77,20 @@ somente leitura restrita ao IP da VM.
 5. Se o driver **não** interpretar uma resposta, não ligue a capacidade: o interpretador em
    `backend/src/driver/an6001.ts` precisa ser ajustado ao formato real primeiro.
 
+### Resultado da captura de 2026-12-19 (AN6001-G16, RP1300-IB, V101R001)
+
+- Os `show` só respondem em `Admin(config)#`: use `OLT_CLI_PREAMBLE='enable;config'` e a
+  senha do enable em `OLT_CLI_PREAMBLE_PASSWORD`. Sem isso a OLT responde `% Unknown command.`
+- `show version`, `show card info` e `show whitelist phy-id` de PON **vazia** estão em
+  `backend/fixtures/real/` e são interpretados pelo driver (firmware pela coluna `SOFEVER`,
+  placas presentes pela coluna `EXIST`, PON vazia pelo rodapé `slot <s> pon <p> item 0`).
+- **Ainda sem captura real:** linha de ONU cadastrada na whitelist e `show onu optical-info`.
+  Quando houver a primeira ONU, rode `probe.js <pon> <onu-id>` de novo. Se a linha real não
+  tiver uma coluna por título do cabeçalho, o driver recusa a resposta (a PON fica com o
+  último inventário válido, nunca vazia) e o interpretador precisa ser ajustado.
+- A whitelist tem a coluna `Phy-Pwd`. O driver não a guarda, mas a captura em
+  `fixtures/real` pode trazê-la: apague essa coluna antes de enviar o arquivo a alguém.
+
 | # | Teste (depois de `CAP_INVENTORY=true`) | Esperado |
 |---|---|---|
 | 3.1 | Total por PON × `show whitelist phy-id` | Iguais; PON vazia mostra 0 "porta verificada" |

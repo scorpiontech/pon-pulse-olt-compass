@@ -1,0 +1,11 @@
+{
+  "firmware": "RP1300-IB",
+  "firmwares": ["RP1300-IB"],
+  "hardwareRevision": "WKE2.202.795R1B",
+  "fields": {
+    "system device version is": "V101R001",
+    "card 1 gpop": "WKE2.202.795R1B RP1300-IB",
+    "card 9 hscp": "WKE2.202.795R1B RP1300-IB",
+    "card 19 hu2p": "WKE2.202.795R1B RP1300-IB"
+  }
+}

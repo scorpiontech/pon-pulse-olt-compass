@@ -1,0 +1,13 @@
+---------------------AN6001-G16---------------------
+CARD   EXIST   CONFIG   DETECT   DETAIL   BLOCK
+  1     YES     GPOP     GPOP       MATCH   OFF
+  9     YES     HSCP     HSCP     MATCH/M   ---
+ 19     YES     HU2P     HU2P       MATCH   ---
+ 23     YES      ---      FAN    NO_MATCH   ---
+ 24     YES      ---     PWRA    NO_MATCH   ---
+ 25     ---      ---      ---         ---   ---
+801     ---      ---      ---         ---   ---
+Current temperature is 54 C.
+ Power 1 is ON.
+ FAN 1 speed is 1.
+ Subframe type is G16.

@@ -44,6 +44,8 @@ class FakeOlt implements CommandRunner {
   services = new Map<number, number>();
   saved = true;
   firmware = "RP1300-IB";
+  /** Resposta completa de show version, quando o teste precisa do formato por placa. */
+  versionText: string | null = null;
   authMode = "phy-id";
   sent: string[] = [];
   /** Falha única por prefixo de comando: recusa, queda antes do efeito ou queda depois do efeito. */
@@ -64,7 +66,7 @@ class FakeOlt implements CommandRunner {
   }
   private apply(c: string): string {
     let m: RegExpExecArray | null;
-    if (c === "show version") return `Product Name     : AN6001-G16\nSoftware Version : ${this.firmware}`;
+    if (c === "show version") return this.versionText ?? `Product Name     : AN6001-G16\nSoftware Version : ${this.firmware}`;
     if (/^show whitelist phy-id 1\/1\/3$/.test(c)) {
       const rows = [...this.whitelist.entries()].sort((a, b) => a[0] - b[0]).map(([id, e]) => `1     3    ${id}    ${e.model}   ${e.serial}`);
       return ["Slot  Pon  Onu  Type     Phy-ID", "----  ---  ---  -------  ------------", ...rows, `Total: ${rows.length}`].join("\n");
@@ -382,6 +384,14 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
       expect(olt.writes()).toEqual([]);
       expect((await stepsOf(b.id))[0].detail).toMatch(/modo de autenticação/);
       expect((await stepsOf(c.id))[0].detail).toMatch(/Firmware/);
+    });
+
+    it("placas com firmwares diferentes: basta uma fora do homologado para nada ser escrito", async () => {
+      const op = await queueProvision("SYNT00000E16");
+      olt.versionText = "CARD NAME HARDVER SOFEVER\n 1 GPOP WKE2.202.795R1B RP1300-IB\n 9 HSCP WKE2.202.795R1B RP1400-IB";
+      expect(await run(op.id)).toBe("failed");
+      expect(olt.writes()).toEqual([]);
+      expect((await stepsOf(op.id))[0].detail).toMatch(/Firmware "RP1300-IB, RP1400-IB"/);
     });
 
     it("falha parcial: serviço recusado depois da autorização fica registrado como alteração aplicada", async () => {

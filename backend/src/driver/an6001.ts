@@ -5,9 +5,10 @@ import { renderCommands } from "./templates.js";
 /**
  * Driver da Intelbras/FiberHome AN6001-G16 (firmware informado RP1300-IB).
  *
- * Os comandos vêm do guia CLI da AN6001-G16. Os formatos de resposta abaixo foram
- * modelados a partir do guia e de respostas sintéticas; cada um precisa ser conferido
- * com captura real (fixtures/real) antes de a capacidade correspondente ser ligada.
+ * Os comandos vêm do guia CLI da AN6001-G16. show version, show card info e a whitelist
+ * vazia seguem as capturas reais de 2026-12-19 (fixtures/real); as linhas de ONU da
+ * whitelist e a óptica ainda são modeladas a partir do guia e precisam de captura real
+ * antes de a capacidade correspondente ser ligada.
  * Resposta fora do formato esperado é sempre erro de interpretação.
  */
 
@@ -41,22 +42,49 @@ export const commands = {
 // ---- Interpretação ----
 
 export interface VersionInfo {
+  /** Versão de software; quando as placas divergem, todas as versões separadas por vírgula. */
   firmware: string;
+  /** Versões de software distintas reportadas (uma só quando todas as placas coincidem). */
+  firmwares: string[];
   hardwareRevision: string | null;
   fields: Record<string, string>;
 }
 
-/** Pares "chave: valor" da saída de show version. */
+const SEPARATOR = /^[-=+| ]+$/;
+
+/**
+ * show version. Formato real (RP1300-IB): "system device version is:<versão>" seguido da
+ * tabela CARD / NAME / HARDVER / SOFEVER, uma linha por placa. Também aceita pares
+ * "chave: valor" com a versão de software.
+ */
 export function parseVersion(output: string): VersionInfo {
+  const what = "show version";
   const fields: Record<string, string> = {};
-  for (const line of output.split("\n")) {
+  const lines = output.split("\n");
+  for (const line of lines) {
     const m = /^\s*([A-Za-z][\w ./-]{1,40}?)\s*[:=]\s*(\S.*?)\s*$/.exec(line);
     if (m) fields[(m[1] as string).toLowerCase()] = m[2] as string;
   }
   const find = (re: RegExp) => Object.entries(fields).find(([k]) => re.test(k))?.[1] ?? null;
-  const firmware = find(/software|firmware/) ?? find(/^version$/);
-  if (!firmware) throw new ParseError("show version: versão de software não encontrada na resposta.");
-  return { firmware, hardwareRevision: find(/hardware/), fields };
+  const single = find(/software|firmware/) ?? find(/^version$/);
+  if (single) return { firmware: single, firmwares: [single], hardwareRevision: find(/hardware/), fields };
+
+  const h = lines.findIndex((l) => /^\s*card\s+name\s+hardver\s+sofever\s*$/i.test(l));
+  if (h < 0) throw new ParseError(`${what}: versão de software não encontrada na resposta.`);
+  const hardware: string[] = [];
+  const software: string[] = [];
+  for (const raw of lines.slice(h + 1)) {
+    const line = raw.trim();
+    if (line === "" || SEPARATOR.test(line)) continue;
+    const cols = line.split(/\s+/);
+    const [card, name, hard, soft] = cols;
+    if (cols.length !== 4 || !card || !name || !hard || !soft || !/^\d+$/.test(card)) throw new ParseError(`${what}: linha fora do formato da tabela de placas: "${line.slice(0, 60)}".`);
+    fields[`card ${card} ${name.toLowerCase()}`] = `${hard} ${soft}`;
+    if (!hardware.includes(hard)) hardware.push(hard);
+    if (!software.includes(soft)) software.push(soft);
+  }
+  if (software.length === 0) throw new ParseError(`${what}: nenhuma placa listada na resposta.`);
+  return { firmware: software.join(", "), firmwares: software, hardwareRevision: hardware.join(", "), fields };
 }
 
 interface Table {
@@ -66,7 +94,8 @@ interface Table {
 
 /**
  * Tabela com cabeçalho e colunas separadas por espaços. Qualquer linha de dados com
- * número de colunas diferente do cabeçalho invalida a resposta inteira.
+ * número de colunas diferente do cabeçalho invalida a resposta inteira. Antes do cabeçalho
+ * só é aceita uma faixa de título entre traços (ex.: "----- Physical Address Whitelist -----").
  */
 export function parseTable(output: string, what: string, isHeader: (cols: string[]) => boolean): Table {
   const lines = output.split("\n").map((l) => l.trim());
@@ -74,7 +103,8 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
   const rows: string[][] = [];
   let declaredTotal: number | null = null;
   for (const line of lines) {
-    if (line === "" || /^[-=+| ]+$/.test(line)) continue;
+    if (line === "" || SEPARATOR.test(line)) continue;
+    if (!header && /^-{3,}\s*[A-Za-z][\w ./-]*?\s*-{3,}$/.test(line)) continue;
     const total = /^total\b[^0-9]*(\d+)\s*$/i.exec(line);
     if (total) {
       declaredTotal = Number(total[1]);
@@ -108,14 +138,29 @@ export interface WhitelistEntry {
   phyId: string;
 }
 
-/** show whitelist phy-id <frame>/<slot>/<pon>: cadastro físico da PON. Tabela vazia é zero verificado. */
+/**
+ * show whitelist phy-id <frame>/<slot>/<pon>: cadastro físico da PON. Tabela vazia é zero verificado.
+ * No formato real a resposta termina com "slot <s> pon <p> item <n>": o rodapé é obrigatório
+ * e tem de bater com a PON consultada e com o número de linhas lidas. A coluna Phy-Pwd
+ * nunca é devolvida.
+ */
 export function parseWhitelist(output: string, expected: PonAddress): WhitelistEntry[] {
   const what = "show whitelist phy-id";
-  const t = parseTable(output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^onu-?_?(id)?$/.test(h)));
+  const lines = output.split("\n");
+  let last = lines.length - 1;
+  while (last >= 0 && (lines[last] as string).trim() === "") last -= 1;
+  const footer = last >= 0 ? /^slot\s+(\d+)\s+pon\s+(\d+)\s+item\s+(\d+)$/i.exec((lines[last] as string).trim()) : null;
+  const t = parseTable(footer ? lines.slice(0, last).join("\n") : output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^onu-?_?(id)?$/.test(h)));
+  if (footer) {
+    if (Number(footer[1]) !== expected.slot || Number(footer[2]) !== expected.pon) throw new ParseError(`${what}: a resposta traz ${footer[1]}/${footer[2]}, mas a consulta foi para ${expected.slot}/${expected.pon}.`);
+    if (Number(footer[3]) !== t.rows.length) throw new ParseError(`${what}: total declarado (${footer[3]}) difere das linhas lidas (${t.rows.length}); resposta incompleta.`);
+  } else if (t.header.some((h) => /^phy-?_?pwd$|^used$/.test(h))) {
+    throw new ParseError(`${what}: rodapé "slot/pon/item" ausente; resposta incompleta.`);
+  }
   const iSlot = col(t.header, /^slot$/, what);
   const iPon = col(t.header, /^pon$/, what);
   const iOnu = col(t.header, /^onu-?_?(id)?$/, what);
-  const iType = col(t.header, /^(type|model)$/, what);
+  const iType = col(t.header, /^(onu-?_?)?(type|model)$/, what);
   const iPhy = col(t.header, /^phy-?_?id$|^sn$/, what);
   const seen = new Set<number>();
   return t.rows.map((r) => {
@@ -159,10 +204,36 @@ export function parseDiscovery(output: string, expected: PonAddress): DiscoveryE
   });
 }
 
-/** show card info: uma descrição por placa. */
+/**
+ * show card info: uma descrição por placa presente. Formato real (RP1300-IB): faixa com o
+ * modelo, tabela CARD / EXIST / CONFIG / DETECT / DETAIL / BLOCK e, depois dela, frases de
+ * estado do chassi (temperatura, fonte, ventilador), que não entram no resultado.
+ */
 export function parseCardInfo(output: string): string[] {
-  const t = parseTable(output, "show card info", (c) => c.some((h) => /^(slot|card)$/.test(h)));
-  return t.rows.map((r) => r.join(" "));
+  const what = "show card info";
+  const lines = output.split("\n");
+  const h = lines.findIndex((l) => /^\s*(slot|card)\b/i.test(l));
+  let end = lines.length;
+  if (h >= 0) {
+    end = h + 1;
+    while (end < lines.length && /^(\d|[-=+| ]*$)/.test((lines[end] as string).trim())) end += 1;
+    for (const raw of lines.slice(end)) {
+      const note = raw.trim();
+      if (note !== "" && !/^[A-Za-z][^\n]*\.$/.test(note)) throw new ParseError(`${what}: linha inesperada depois da tabela: "${note.slice(0, 60)}".`);
+    }
+  }
+  const t = parseTable(lines.slice(0, end).join("\n"), what, (c) => c.some((x) => /^(slot|card)$/.test(x)));
+  const iExist = t.header.indexOf("exist");
+  if (iExist < 0) return t.rows.map((r) => r.join(" "));
+  const iCard = col(t.header, /^card$/, what);
+  const iDetect = col(t.header, /^detect$/, what);
+  const iDetail = col(t.header, /^detail$/, what);
+  const present = t.rows.filter((r) => {
+    if (r[iExist] !== "YES" && r[iExist] !== "---") throw new ParseError(`${what}: valor inesperado em EXIST: "${r[iExist]}".`);
+    return r[iExist] === "YES";
+  });
+  if (present.length === 0) throw new ParseError(`${what}: nenhuma placa presente na resposta.`);
+  return present.map((r) => `${r[iCard]}: ${r[iDetect]} (${r[iDetail]})`);
 }
 
 export interface OpticalInfo {

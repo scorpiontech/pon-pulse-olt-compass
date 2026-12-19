@@ -203,7 +203,8 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   async function precheck(): Promise<StepResult> {
     try {
       const version = await read(deps, async (cli) => parseVersion(await cli.exec(commands.version())));
-      if (!new RegExp(settings.WRITE_FIRMWARE_MATCH).test(version.firmware)) throw new Fail(`Firmware "${version.firmware}" diferente do homologado; nenhuma escrita enviada.`);
+      // Todas as placas têm de estar no firmware homologado, não só uma delas.
+      if (!version.firmwares.every((f) => new RegExp(settings.WRITE_FIRMWARE_MATCH).test(f))) throw new Fail(`Firmware "${version.firmware}" diferente do homologado; nenhuma escrita enviada.`);
       preconditions.push(`Firmware lido: ${version.firmware} (registro de homologação: ${settings.WRITE_HOMOLOGATION_REF})`);
       const mode = await readText(deps, settings.OLT_READ_AUTH_MODE, vars);
       if (!renderPattern(settings.OLT_READ_AUTH_MODE_EXPECT, vars).test(mode)) throw new Fail("O modo de autenticação da PON não é o da sequência homologada; nenhuma escrita enviada.");

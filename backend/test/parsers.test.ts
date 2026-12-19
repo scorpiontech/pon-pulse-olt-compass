@@ -73,6 +73,51 @@ describe("driver AN6001-G16 — respostas sintéticas", () => {
   });
 });
 
+const real = (file: string) => readFileSync(path.join(dir("real"), file), "utf8");
+const PON1 = { frame: 1, slot: 1, pon: 1 };
+
+describe("driver AN6001-G16 — formato real do RP1300-IB (capturas de 2026-12-19)", () => {
+  it("show version: firmware vem da coluna SOFEVER das placas", () => {
+    const v = parseVersion(real("show-version.2026-12-19.txt"));
+    expect(v).toMatchObject({ firmware: "RP1300-IB", firmwares: ["RP1300-IB"], hardwareRevision: "WKE2.202.795R1B" });
+    expect(v.fields["system device version is"]).toBe("V101R001");
+  });
+
+  it("show version: placas com versões diferentes aparecem todas; linha quebrada é erro", () => {
+    const text = real("show-version.2026-12-19.txt");
+    expect(parseVersion(text.replace(/HSCP(\s+\S+\s+)RP1300-IB/, "HSCP$1RP1400-IB")).firmwares).toEqual(["RP1300-IB", "RP1400-IB"]);
+    expect(() => parseVersion(text.replace(/\n\s+19\s+HU2P.*\n$/, "\n 19  HU2P\n"))).toThrow(ParseError);
+    expect(() => parseVersion("CARD NAME HARDVER SOFEVER")).toThrow(/nenhuma placa/);
+  });
+
+  it("show card info: só placas presentes; frases do chassi ficam fora", () => {
+    const text = real("show-card-info.2026-12-19.txt");
+    expect(parseCardInfo(text)).toEqual(["1: GPOP (MATCH)", "9: HSCP (MATCH/M)", "19: HU2P (MATCH)", "23: FAN (NO_MATCH)", "24: PWRA (NO_MATCH)"]);
+    expect(() => parseCardInfo(text.replace(" 19     YES     HU2P     HU2P       MATCH   ---", " 19     YES     HU2P"))).toThrow(ParseError);
+    expect(() => parseCardInfo(text.replace("Current temperature is 54 C.", "% Unknown command"))).toThrow(ParseError);
+  });
+
+  it("whitelist real vazia é PON verificada com zero ONUs", () => {
+    expect(parseWhitelist(real("show-whitelist-phy-id.1-1.2026-12-19.txt"), PON1)).toEqual([]);
+  });
+
+  it("whitelist real: rodapé ausente, de outra PON ou com total diferente é erro, nunca PON vazia", () => {
+    const text = real("show-whitelist-phy-id.1-1.2026-12-19.txt");
+    expect(() => parseWhitelist(text.replace(/slot 1\s+pon 1 item 0\s*$/, ""), PON1)).toThrow(/incompleta/);
+    expect(() => parseWhitelist(text.replace("item 0", "item 2"), PON1)).toThrow(/incompleta/);
+    expect(() => parseWhitelist(text, { frame: 1, slot: 1, pon: 2 })).toThrow(ParseError);
+    expect(() => parseWhitelist(" ----- Physical Address Whitelist -----", PON1)).toThrow(ParseError);
+  });
+
+  it("whitelist real com linhas: lê as colunas pelo cabeçalho e não devolve a Phy-Pwd (linhas sintéticas)", () => {
+    const rows = "1     1     4     ONU-B1         SYNT00000B04 pwd-teste  yes\n--------------------------\nslot 1  pon 1 item 1";
+    const text = real("show-whitelist-phy-id.1-1.2026-12-19.txt").replace(/-{26}\nslot 1\s+pon 1 item 0\s*$/, rows);
+    expect(parseWhitelist(text, PON1)).toEqual([{ slot: 1, pon: 1, onuId: 4, model: "ONU-B1", phyId: "SYNT00000B04" }]);
+    // Linha com coluna a menos (ex.: Phy-Pwd em branco) ainda não tem captura real: é erro.
+    expect(() => parseWhitelist(text.replace(" pwd-teste ", "           "), PON1)).toThrow(ParseError);
+  });
+});
+
 /**
  * Ponto de entrada para capturas reais: todo arquivo em fixtures/real é interpretado
  * pelo parser do seu prefixo e comparado com <nome>.expected.json quando existir.
