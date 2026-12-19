@@ -2,7 +2,7 @@
 
 - [x] Guardar as capturas reais de 2026-12-19 (versão, placas, whitelist vazia) como referência de teste.
 - [x] Ajustar os interpretadores ao formato real, mantendo resposta incompleta como erro.
-- [ ] Validar testes do painel e da API/worker e gerar o pacote atualizado para Ubuntu 22.04.
+- [x] Validar 18 testes do painel, 93 da API/worker e 6 de requisitos; pacote gtech-olt-ubuntu22.04-20261219-191354.tar.gz gerado e conferido.
 
 ## Fora deste ambiente
 
