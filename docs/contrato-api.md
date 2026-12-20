@@ -28,6 +28,7 @@ tanto para o adaptador de demonstração quanto para o modo real (`src/lib/olt/h
 | GET | `/pons` | `{ items: PonPort[] }` | visualizador |
 | GET | `/onus?ponId&status&serial&page&pageSize` | `Page<Onu>` | visualizador |
 | GET | `/onus/:id` | `OnuDetail` | visualizador |
+| POST | `/onus/:id/identification` | `{ label: string }` | operador |
 | GET | `/onus/:id/optics?from&to` | `OpticsHistory` (intervalo máx. 31 dias) | visualizador |
 | POST | `/onus/:id/optics/refresh` | `OpticsRefreshResult` | operador |
 | GET | `/discoveries` | `{ items: Discovery[] }` | visualizador |
@@ -83,3 +84,9 @@ Erros de `POST /operations`: `400 customer_required`, `400 customer_not_applicab
 `409 write_disabled`, `409 preview_expired`, `409 preview_used`, `409 idempotency_conflict`,
 `409 target_changed`, `409 profile_changed`, `409 onu_id_taken`, `409 operation_pending` e
 `409 target_unverified` (PON sem inventário recente).
+
+## Identificação local do cliente
+
+`POST /onus/:id/identification` recebe `{ label: string }` (texto de uma linha, até 200 caracteres; espaços externos removidos; vazio limpa). Exige sessão, operador/admin e CSRF. Salva `onus.label`, evento e auditoria, sem enviar comandos à OLT e sem exigir liberação de escrita. ONUs removidas não podem ser editadas. A pesquisa `serial` também encontra `label`, sem distinguir maiúsculas/minúsculas.
+
+A confirmação de provisionamento aceita `label` opcional em `OperationCreateRequest`, guardado em `target.label` e aplicado ao inventário após sucesso. Coletas não sobrescrevem identificação. Remoção não aceita alterar o campo. Nenhuma migração adicional é necessária.

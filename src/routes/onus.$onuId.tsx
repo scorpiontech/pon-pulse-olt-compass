@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { onuLabelProblem } from "@/lib/olt/types";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw } from "lucide-react";
@@ -71,6 +75,18 @@ function Detail({ onu }: { onu: OnuDetail }) {
     },
     onError: (e) => toast.error(e.message),
   });
+  const [editing, setEditing] = useState(false);
+  const [label, setLabel] = useState(onu.label);
+  const saveLabel = useMutation({
+    mutationFn: () => getApi().updateOnuLabel(onu.id, label),
+    onSuccess: () => {
+      setEditing(false);
+      toast.success("Identificação salva.");
+      void qc.invalidateQueries({ queryKey: ["onu", onu.id] });
+      void qc.invalidateQueries({ queryKey: ["onus"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const t = onu.thresholds;
 
   return (
@@ -129,9 +145,22 @@ function Detail({ onu }: { onu: OnuDetail }) {
       </Panel>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <Panel title="Cadastro e perfil">
+        <Panel title="Cadastro e perfil" aside={role === "admin" || role === "operator" ? (
+          <Button size="sm" variant="outline" disabled={editing} onClick={() => { setLabel(onu.label); setEditing(true); }}>Editar identificação</Button>
+        ) : null}>
+          {editing ? (
+            <form className="space-y-3 border-b p-4" onSubmit={(e) => { e.preventDefault(); if (!onuLabelProblem(label)) saveLabel.mutate(); }}>
+              <Label htmlFor="onu-label">Nome do cliente / Descrição</Label>
+              <Input id="onu-label" maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} disabled={saveLabel.isPending} aria-describedby="onu-label-hint" />
+              <p id="onu-label-hint" className="text-xs text-muted-foreground">Opcional, até 200 caracteres. Salvo somente no painel, sem alterar a OLT. Deixe vazio para remover.</p>
+              <div className="flex gap-2">
+                <Button size="sm" type="submit" disabled={saveLabel.isPending || Boolean(onuLabelProblem(label))}>{saveLabel.isPending ? "Salvando…" : "Salvar identificação"}</Button>
+                <Button size="sm" type="button" variant="ghost" disabled={saveLabel.isPending} onClick={() => setEditing(false)}>Cancelar</Button>
+              </div>
+            </form>
+          ) : null}
           <dl className="grid grid-cols-2 gap-4 p-4">
-            <Field label="Identificação">{onu.label || "—"}</Field>
+            <Field label="Nome do cliente / Descrição"><span className="break-words">{onu.label || "Não informado"}</span></Field>
             <Field label="Modelo">{onu.model}</Field>
             <Field label="PON">
               <span className="font-mono">{onu.ponLabel}</span>

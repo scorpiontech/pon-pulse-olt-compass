@@ -38,9 +38,9 @@ export const Route = createFileRoute("/onus/")({
   head: () => ({
     meta: [
       { title: "ONUs — GTech OLT Manager" },
-      { name: "description", content: "ONUs por porta PON com status, potência RX da ONU e da OLT, pesquisa por serial e descobertas pendentes." },
+      { name: "description", content: "ONUs por porta PON com status, potência RX da ONU e da OLT, pesquisa por serial ou cliente e descobertas pendentes." },
       { property: "og:title", content: "ONUs — GTech OLT Manager" },
-      { property: "og:description", content: "ONUs por porta PON com status, potência RX da ONU e da OLT, pesquisa por serial e descobertas pendentes." },
+      { property: "og:description", content: "ONUs por porta PON com status, potência RX da ONU e da OLT, pesquisa por serial ou cliente e descobertas pendentes." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -189,10 +189,11 @@ function OnusPage() {
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
               <Input
                 className="h-9 pl-8 font-mono"
-                placeholder="Pesquisar por serial"
-                aria-label="Pesquisar por serial"
+                maxLength={200}
+                placeholder="Pesquisar por serial ou cliente"
+                aria-label="Pesquisar por serial ou cliente"
                 value={search.serial ?? ""}
-                onChange={(e) => set({ serial: e.target.value.trim() })}
+                onChange={(e) => set({ serial: e.target.value })}
               />
             </div>
             {filtered ? (
@@ -223,7 +224,7 @@ function OnusPage() {
                       <TableRow>
                         <TableHead>PON</TableHead>
                         <TableHead>ONU-ID</TableHead>
-                        <TableHead>Serial / PHY-ID</TableHead>
+                        <TableHead>Serial / PHY-ID · Cliente</TableHead>
                         <TableHead>Modelo</TableHead>
                         <TableHead>Status</TableHead>
                         <TableHead className="text-right">RX da ONU</TableHead>
@@ -240,6 +241,7 @@ function OnusPage() {
                             <Link to="/onus/$onuId" params={{ onuId: o.id }} className="font-mono text-primary hover:underline">
                               {o.serial}
                             </Link>
+                            <p className="mt-1 max-w-64 break-words text-xs text-muted-foreground">{o.label || "Cliente não informado"}</p>
                           </TableCell>
                           <TableCell>{o.model}</TableCell>
                           <TableCell>

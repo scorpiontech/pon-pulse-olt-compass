@@ -361,6 +361,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
           await c.query("insert into onus (olt_id, serial, model, pon_id, onu_number, status, status_reason, profile_id, profile_version) values ($1, $2, $3, $4, $5, 'unknown', $6, $7, $8) returning id", [deps.oltId, serial, op.target.model, op.pon_id, onuId, deps.stateReason, op.profile_id, op.profile_version])
         ).rows[0].id as number;
       }
+      if (typeof op.target.label === "string") await c.query("update onus set label = $2 where id = $1", [id, op.target.label]);
       await c.query("insert into onu_address_history (onu_id, pon_label, onu_number) values ($1, $2, $3)", [id, op.pon_label, onuId]);
       await c.query("insert into onu_events (onu_id, kind, message, source) values ($1, 'operation', $2, $3)", [id, `${eventNote}: ONU provisionada em ${op.pon_label}, ONU-ID ${onuId}.`, SOURCE]);
       await c.query("update discoveries set gone_at = now() where olt_id = $1 and serial = $2 and gone_at is null", [deps.oltId, serial]);

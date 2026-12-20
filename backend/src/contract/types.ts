@@ -315,6 +315,8 @@ export type OperationStatus = "queued" | "running" | "succeeded" | "failed" | "n
 export type StepStatus = "pending" | "running" | "ok" | "failed" | "skipped" | "indeterminate";
 
 export interface OperationTarget {
+  /** Identificação local informada na confirmação, nunca enviada à OLT. */
+  label?: string;
   ponId: string;
   ponLabel: string;
   onuId: number;
@@ -358,7 +360,17 @@ export interface OperationPreview {
   blockedReason: string | null;
 }
 
+/** Identificação local: texto livre, sem controles, até 200 caracteres. */
+export function onuLabelProblem(value: unknown): string | null {
+  if (typeof value !== "string") return "Informe a identificação em texto.";
+  if (value.trim().length > 200) return "A identificação deve ter no máximo 200 caracteres.";
+  if (/[\x00-\x1f\x7f]/.test(value)) return "A identificação deve estar em uma única linha, sem caracteres de controle.";
+  return null;
+}
+
 export interface OperationCreateRequest {
+  /** Nome do cliente/descrição local, opcional e apenas no provisionamento. */
+  label?: string;
   previewToken: string;
   confirmSerial?: string;
   /** Obrigatório quando a prévia traz requiresCustomerAccess; recusado nos outros casos. */

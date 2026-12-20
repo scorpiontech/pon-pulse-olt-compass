@@ -3,7 +3,7 @@ import { countsOf, createDemoApi } from "@/lib/olt/demo/adapter";
 import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
-import { customerAccessProblem } from "@/lib/olt/types";
+import { onuLabelProblem, customerAccessProblem } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -104,6 +104,29 @@ describe("qualidade óptica e alarmes", () => {
     expect(ack.acknowledgedAt).toBeTruthy();
     expect(ack.clearedAt).toBeNull();
     expect((await api.getAlarms({ state: "active" })).items.some((a) => a.id === alarm.id)).toBe(true);
+  });
+});
+
+describe("identificação do cliente", () => {
+  it("operador edita, pesquisa pelo nome e limpa sem mudar o serial", async () => {
+    const api = createDemoApi();
+    await api.createSession({ username: "operador", password: "x" });
+    const onu = (await api.getOnus({})).items[0]!;
+    expect(await api.updateOnuLabel(onu.id, "  João da Silva — Loja 2  ")).toEqual({ label: "João da Silva — Loja 2" });
+    expect((await api.getOnu(onu.id)).serial).toBe(onu.serial);
+    expect((await api.getOnus({ serial: "joão da silva" })).items.map((o) => o.id)).toContain(onu.id);
+    expect(await api.updateOnuLabel(onu.id, "")).toEqual({ label: "" });
+  });
+  it("visualizador não edita e identificação inválida é recusada", async () => {
+    const api = createDemoApi();
+    const onu = (await api.getOnus({})).items[0]!;
+    await api.createSession({ username: "visualizador", password: "x" });
+    await expect(api.updateOnuLabel(onu.id, "Outro cliente")).rejects.toMatchObject({ status: 403 });
+    await api.createSession({ username: "admin", password: "x" });
+    await expect(api.updateOnuLabel(onu.id, "a".repeat(201))).rejects.toMatchObject({ status: 400 });
+    expect(onuLabelProblem("nome\ncomando")).toBeTruthy();
+    expect(onuLabelProblem("a".repeat(200))).toBeNull();
+    expect(onuLabelProblem("")).toBeNull();
   });
 });
 

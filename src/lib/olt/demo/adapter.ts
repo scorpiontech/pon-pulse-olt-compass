@@ -17,7 +17,7 @@ import type {
   Session,
   Uplink,
 } from "../types";
-import { customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../types";
+import { onuLabelProblem, customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../types";
 import {
   buildDemoState,
   iso,
@@ -249,9 +249,19 @@ export function createDemoApi(seedNow?: number): OltApi {
         (o) =>
           (!q.ponId || o.ponId === q.ponId) &&
           (!q.status || o.status === q.status) &&
-          (!needle || o.serial.includes(needle)),
+          (!needle || o.serial.toUpperCase().includes(needle) || o.label.toUpperCase().includes(needle)),
       );
       return paginate(items, q.page, q.pageSize);
+    },
+
+    async updateOnuLabel(id, label) {
+      await wait();
+      requireRole(["operator", "admin"], "editar a identificação");
+      const problem = onuLabelProblem(label);
+      if (problem) throw new ApiError(400, "invalid_request", problem);
+      const onu = findOnu(id);
+      onu.label = label.trim();
+      return { label: onu.label };
     },
 
     async getOnu(id) {
@@ -551,6 +561,11 @@ export function createDemoApi(seedNow?: number): OltApi {
         const problem = customerAccessProblem(req.customer);
         if (problem) throw new ApiError(400, "customer_required", problem);
       } else if (req.customer) throw new ApiError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
+      if (req.label !== undefined) {
+        const problem = onuLabelProblem(req.label);
+        if (problem) throw new ApiError(400, "invalid_request", problem);
+        if (p.kind !== "provision") throw new ApiError(400, "invalid_request", "A remoção não altera a identificação.");
+      }
       const busy = s.operations.some((r) => !r.finalized && viewOp(r, now).finishedAt === null);
       if (busy) throw new ApiError(409, "olt_busy", "Já existe uma operação em andamento nesta OLT.");
       if (p.kind === "provision" && !s.discoveries.some((d) => d.id === pr.discoveryId))
@@ -574,9 +589,9 @@ export function createDemoApi(seedNow?: number): OltApi {
             ? () => {
                 const profile = s.profiles.find((x) => x.id === p.profile?.id)!;
                 s.discoveries = s.discoveries.filter((d) => d.id !== pr.discoveryId);
-                s.onus.push(
-                  makeOnu(s, pon, p.target.onuId, p.target.serial, p.target.model, "online", profile, Date.now(), rng(now)),
-                );
+                const added = makeOnu(s, pon, p.target.onuId, p.target.serial, p.target.model, "online", profile, Date.now(), rng(now));
+                added.label = req.label?.trim() ?? "";
+                s.onus.push(added);
               }
             : () => {
                 s.onus = s.onus.filter((o) => o.id !== pr.onuId);
@@ -586,7 +601,7 @@ export function createDemoApi(seedNow?: number): OltApi {
           kind: p.kind,
           status: "queued",
           simulated: true,
-          target: p.target,
+          target: { ...p.target, ...(req.label !== undefined ? { label: req.label.trim() } : {}) },
           profile: p.profile,
           requestedBy: { name: user.name, role: user.role },
           idempotencyKey,

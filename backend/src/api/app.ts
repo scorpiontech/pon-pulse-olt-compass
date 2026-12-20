@@ -23,7 +23,7 @@ import type {
   CustomerAccess,
   ServiceType,
 } from "../contract/types.js";
-import { customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../contract/types.js";
+import { onuLabelProblem, customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../contract/types.js";
 import { iso, tx, type Db } from "../db.js";
 import { initialChecks, planFor } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
@@ -285,7 +285,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
   // ---- ONUs ----
   app.get("/api/v1/onus", read, async (req) => {
     const q = z
-      .object({ ...pageQuery, ponId: z.string().optional(), status: z.enum(["online", "offline", "unknown"]).optional(), serial: z.string().max(32).optional() })
+      .object({ ...pageQuery, ponId: z.string().optional(), status: z.enum(["online", "offline", "unknown"]).optional(), serial: z.string().max(200).optional() })
       .parse(req.query);
     const where = ["o.olt_id = $1", "o.removed_at is null"];
     const args: unknown[] = [oltId];
@@ -301,7 +301,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     }
     if (q.serial?.trim()) {
       args.push(q.serial.trim().toUpperCase());
-      where.push(`position($${args.length} in upper(o.serial)) > 0`);
+      where.push(`(position($${args.length} in upper(o.serial)) > 0 or position($${args.length} in upper(o.label)) > 0)`);
     }
     const cond = where.join(" and ");
     const total = (await db.query(`select count(*)::int as n from onus o where ${cond}`, args)).rows[0].n as number;
@@ -321,6 +321,22 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     const v = (await db.query("select pv.*, p.name from profile_versions pv join profiles p on p.id = pv.profile_id where pv.profile_id = $1 order by version desc", [profileId])).rows;
     return v.length ? profileView(v) : null;
   }
+
+  app.post("/api/v1/onus/:id/identification", { preHandler: guard("operator", "editar a identificação da ONU") }, async (req) => {
+    const body = z.strictObject({ label: z.string() }).parse(req.body);
+    const problem = onuLabelProblem(body.label);
+    if (problem) throw new HttpError(400, "invalid_request", problem);
+    const row = await loadOnu(idParam(req, "onu", "ONU"));
+    if (row.removed_at) throw new HttpError(409, "onu_removed", "A ONU foi removida; a identificação não pode ser alterada.");
+    const label = body.label.trim();
+    await tx(db, async (c) => {
+      const updated = await c.query("update onus set label = $2 where id = $1 and removed_at is null returning id", [row.id, label]);
+      if (!updated.rowCount) throw new HttpError(409, "onu_removed", "A ONU foi removida; a identificação não pode ser alterada.");
+      await c.query("insert into onu_events (onu_id, kind, message, source) values ($1, 'operation', $2, 'Painel local')", [row.id, `Identificação ${label ? `atualizada para “${label}”` : "removida"} por ${(req.auth as AuthContext).user.name}.`]);
+    });
+    await audit(req, "onu.identification", ids.onu(row.id), "succeeded", {});
+    return { label };
+  });
 
   app.get("/api/v1/onus/:id", read, async (req): Promise<OnuDetail> => {
     const row = await loadOnu(idParam(req, "onu", "ONU"));
@@ -621,7 +637,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     if (typeof key !== "string" || !/^[\w-]{8,128}$/.test(key)) throw new HttpError(400, "invalid_request", "Cabeçalho Idempotency-Key ausente ou inválido.");
     const text = z.string().max(64);
     const body = z
-      .strictObject({ previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiPassword: text }).optional() })
+      .strictObject({ label: z.string().refine((v) => onuLabelProblem(v) === null, "Identificação inválida: uma linha de até 200 caracteres.").transform((v) => v.trim()).optional(), previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiPassword: text }).optional() })
       .parse(req.body);
     const hash = tokenHash(body.previewToken);
     const view = async (id: number) => {
@@ -647,6 +663,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     // A prévia vale só para quem a gerou.
     if (!pv || pv.user_id !== auth.user.id) return refuse(400, "invalid_preview", "Prévia não encontrada. Gere uma nova prévia.");
     const kind = pv.kind as OperationKind;
+    if (kind !== "provision" && body.label !== undefined) return refuse(400, "invalid_request", "A remoção não altera a identificação.");
     const targetId = `${pv.serial}@${pv.target.ponLabel}:${pv.onu_number}`;
     if (!hasRole(auth.user.role, minRole(kind))) return refuse(403, "forbidden", `Seu papel não permite ${KIND_LABEL[kind]}.`, targetId);
     const off = await writeOff(kind);
@@ -708,7 +725,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             `insert into operations (olt_id, kind, status, simulated, target, profile, requested_by_name, requested_by_role, idempotency_key, preconditions,
                                      user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks, customer)
              values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) returning id`,
-            [oltId, kind, JSON.stringify(pv.target), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind)), customer ? JSON.stringify(customer) : null],
+            [oltId, kind, JSON.stringify({ ...pv.target, ...(body.label !== undefined ? { label: body.label } : {}) }), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind)), customer ? JSON.stringify(customer) : null],
           )
         ).rows[0].id as number;
         for (const [i, st] of planFor(kind).entries())

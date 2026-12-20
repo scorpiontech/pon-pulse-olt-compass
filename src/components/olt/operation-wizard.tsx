@@ -11,7 +11,7 @@ import { Field, Panel, Pill, QueryState } from "@/components/olt/ui";
 import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
 import { q } from "@/lib/olt/queries";
-import { CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, SERVICE_TYPE_LABEL } from "@/lib/olt/types";
+import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, SERVICE_TYPE_LABEL } from "@/lib/olt/types";
 import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
 
 const KIND_LABEL: Record<OperationKind, string> = { provision: "Provisionar ONU", deprovision: "Desprovisionar ONU" };
@@ -119,6 +119,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
   const [profileChoice, setProfileChoice] = useState<string>();
   const [outcome, setOutcome] = useState<DemoOutcome>("success");
   const [confirmSerial, setConfirmSerial] = useState("");
+  const [label, setLabel] = useState("");
   // PPPoE e Wi-Fi do cliente ficam só nesta tela até a confirmação; nunca vão na prévia.
   const [customer, setCustomer] = useState<CustomerAccess>(EMPTY_CUSTOMER);
   // A chave de idempotência nasce com a prévia e é reusada em qualquer reenvio.
@@ -141,6 +142,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
       return api.createOperation(
         {
           previewToken: d.preview.previewToken,
+          ...(kind === "provision" ? { label: label.trim() } : {}),
           ...(d.preview.requiresSerialConfirmation ? { confirmSerial } : {}),
           ...(d.preview.requiresCustomerAccess ? { customer } : {}),
         },
@@ -195,6 +197,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                       onValueChange={(v) => {
                         reset();
                         setProfileChoice(undefined);
+                        setLabel("");
                         onTarget(v);
                       }}
                     >
@@ -295,6 +298,14 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
         )}
       </Section>
 
+      {kind === "provision" ? (
+        <div className="space-y-2 border-b p-4">
+          <Label htmlFor="wz-label">Nome do cliente / Descrição</Label>
+          <Input id="wz-label" maxLength={200} placeholder="Opcional: nome do cliente ou identificação do local" value={label} onChange={(e) => setLabel(e.target.value)} disabled={create.isPending} />
+          <p className="text-xs text-muted-foreground">Até 200 caracteres. Fica no cadastro do painel após o provisionamento, sem enviar comandos de descrição à OLT.</p>
+        </div>
+      ) : null}
+
       <Section n={2} title="Prévia (sem escrita)">
         {IS_DEMO ? (
           <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-demo/40 bg-demo/10 px-3 py-2">
@@ -375,7 +386,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                   </div>
                 </fieldset>
               ) : null}
-              <Button variant={kind === "deprovision" ? "destructive" : "default"} disabled={!serialOk || !customerOk || create.isPending} onClick={() => draft && create.mutate(draft)}>
+              <Button variant={kind === "deprovision" ? "destructive" : "default"} disabled={!serialOk || !customerOk || (kind === "provision" && Boolean(onuLabelProblem(label))) || create.isPending} onClick={() => draft && create.mutate(draft)}>
                 {create.isPending ? "Enviando…" : IS_DEMO ? "Confirmar e executar (simulado)" : "Confirmar e executar"}
               </Button>
             </div>

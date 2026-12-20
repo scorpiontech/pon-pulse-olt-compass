@@ -131,6 +131,45 @@ describe.skipIf(!TEST_DB)("API local", () => {
     });
   });
 
+  describe("identificação local", () => {
+    let onu: number;
+    beforeAll(async () => {
+      const pon = (await t.db.query("select id from pon_ports where number = 16")).rows[0].id;
+      onu = (await t.db.query("insert into onus (olt_id, serial, model, pon_id, onu_number) values ($1, 'SYNTCLIENTE01', 'ONU-B1', $2, 100) returning id", [t.oltId, pon])).rows[0].id;
+    });
+    it("operador salva nome do cliente em modo somente leitura e a pesquisa encontra nome ou serial", async () => {
+      const res = await post(`/api/v1/onus/onu_${onu}/identification`, await signIn("operador"), { label: "  João da Silva — Loja 2  " });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json()).toEqual({ label: "João da Silva — Loja 2" });
+      const reader = await signIn("leitor");
+      expect((await get(`/api/v1/onus/onu_${onu}`, reader.cookie)).json().label).toBe("João da Silva — Loja 2");
+      for (const needle of ["joão da silva", "syntcliente01"]) {
+        const list = (await get(`/api/v1/onus?serial=${encodeURIComponent(needle)}`, reader.cookie)).json();
+        expect(list.total).toBe(1);
+        expect(list.items[0].id).toBe(`onu_${onu}`);
+      }
+      expect((await t.db.query("select count(*)::int as n from operations")).rows[0].n).toBe(0);
+      expect((await t.db.query("select count(*)::int as n from onu_events where onu_id = $1", [onu])).rows[0].n).toBe(1);
+    });
+    it("visualizador, visitante e pedido sem CSRF não alteram a identificação", async () => {
+      const url = `/api/v1/onus/onu_${onu}/identification`;
+      expect((await post(url, await signIn("leitor"), { label: "Outro" })).statusCode).toBe(403);
+      expect((await app.inject({ method: "POST", url, payload: { label: "Outro" } })).statusCode).toBe(401);
+      const s = await signIn("operador");
+      expect((await app.inject({ method: "POST", url, headers: { cookie: s.cookie, origin: ORIGIN }, payload: { label: "Outro" } })).statusCode).toBe(403);
+      expect((await get(`/api/v1/onus/onu_${onu}`, s.cookie)).json().label).toBe("João da Silva — Loja 2");
+    });
+    it("recusa texto inválido e administrador pode limpar a descrição", async () => {
+      const s = await signIn("chefe");
+      const url = `/api/v1/onus/onu_${onu}/identification`;
+      for (const label of ["a".repeat(201), "nome\ncomando", 123]) expect((await post(url, s, { label })).statusCode).toBe(400);
+      expect((await post(url, s, { label: "   " })).json()).toEqual({ label: "" });
+      expect((await t.db.query("select label from onus where id = $1", [onu])).rows[0].label).toBe("");
+      await t.db.query("update onus set removed_at = now() where id = $1", [onu]);
+      expect((await post(url, s, { label: "Não deve salvar" })).statusCode).toBe(409);
+    });
+  });
+
   describe("leituras", () => {
     let cookie: string;
     beforeAll(async () => {

@@ -396,6 +396,18 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
   });
 
   describe("execução pelo worker", () => {
+    it("identificação do provisionamento permanece no inventário após nova coleta e nunca vai à CLI", async () => {
+      const label = "Maria da Silva — Casa 4";
+      const p = await previewProvision(operator, await discover("SYNTCLIENTE02"));
+      const res = await post("/operations", operator, { previewToken: p.previewToken, label: `  ${label}  ` }, { "idempotency-key": key() });
+      expect(res.statusCode, res.body).toBe(201);
+      expect(res.json().target.label).toBe(label);
+      expect(await run(res.json().id)).toBe("succeeded");
+      expect((await t.db.query("select label from onus where serial = 'SYNTCLIENTE02'")).rows[0].label).toBe(label);
+      await collectInventory(t.db, t.oltId, { whitelist: async (pon) => pon === 3 ? [{ slot: 1, pon: 3, onuId: res.json().target.onuId, model: "ONU-B1", phyId: "SYNTCLIENTE02" }] : [] }, "sem fonte");
+      expect((await t.db.query("select label from onus where serial = 'SYNTCLIENTE02'")).rows[0].label).toBe(label);
+      expect(olt.sent.some((command) => command.includes(label))).toBe(false);
+    });
     it("provisiona: relê antes, autoriza, confere por leitura, grava e registra cada etapa", async () => {
       const op = await queueProvision("SYNT00000E01");
       const optics = async () => ({ rxOnuDbm: -20.1, rxOltDbm: -22.3, txOnuDbm: 2.1 });

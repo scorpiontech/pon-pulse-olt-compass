@@ -20,3 +20,9 @@
 - [ ] Entender por que a OLT às vezes devolve só o título da whitelist (voltou a acontecer em 2026-12-20, com a ONU 1 fora da autorização).
 - [ ] Receber o arquivo bruto `show onu optical-info` e captura de uma ONU com `Phy-Pwd` preenchida.
 - [ ] Homologar SNMP (uplinks) e, por fim, cada escrita conforme `docs/homologacao-escrita.md`.
+
+## Identificação do cliente
+
+- [x] Editar e salvar identificação local (operador/admin), exibir e pesquisar nas ONUs.
+- [x] Informar identificação opcional no provisionamento e preservar após coleta.
+- [x] Testar painel (22 testes e navegador) e API/worker (130 testes com PostgreSQL), gerar pacote 0.4.4 atualizado para a VM.

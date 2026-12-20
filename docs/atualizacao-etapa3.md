@@ -76,3 +76,7 @@ versão invalida as prévias feitas com a anterior.
   OLT; uma operação que já tinha escrito fica como "Requer revisão".
 - Voltar ao pacote anterior: restaure o backup da seção 1 com `scripts/restore.sh` e
   extraia o pacote antigo. A migração 002 não tem reversão automática.
+
+## Identificação do cliente (0.4.4)
+
+Após atualizar, entre como operador ou administrador. Abra ONUs, clique no serial e use **Editar identificação** → **Nome do cliente / Descrição** → **Salvar identificação**. Na lista, pesquise por serial ou cliente. No provisionamento, o campo é opcional e fica no inventário após sucesso. Pode ficar vazio, tem limite de 200 caracteres e não modifica a OLT. Não precisa mudar `worker.env` nem habilitar escritas para editar ONUs existentes.

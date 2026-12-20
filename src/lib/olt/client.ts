@@ -35,6 +35,7 @@ export interface OltApi {
   getPons(): Promise<PonPort[]>;
   getOnus(query: OnuQuery): Promise<Page<Onu>>;
   getOnu(id: string): Promise<OnuDetail>;
+  updateOnuLabel(id: string, label: string): Promise<{ label: string }>;
   getOnuOptics(id: string, range: DateRange): Promise<OpticsHistory>;
   refreshOnuOptics(id: string): Promise<OpticsRefreshResult>;
   getDiscoveries(): Promise<Discovery[]>;
