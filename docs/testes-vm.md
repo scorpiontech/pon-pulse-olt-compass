@@ -112,6 +112,25 @@ Rode com uma ONU ligada e **ainda não autorizada** em alguma PON, para a lista 
 descobertas vir preenchida, e envie os arquivos. Em `show onu running-config` de ONT
 roteador o `probe` mascara a senha PPPoE e a chave do Wi-Fi, mas confira antes de enviar.
 
+### Resultado de 2026-12-20 (ONU Bridge autorizada)
+
+- As fixtures de autorização e running-config foram transcritas do print anonimizado do
+  operador; os testes não substituem uma nova captura na VM.
+- `show authorization 1/1/1` mostra ONU 1, `ST A`, `OST up`, tipo `5506-01-A1`, fabricante
+  `ITBS`, modelo real `R1v2`. O interpretador confere total, slot/PON, ONU-ID, estados e a
+  confirmação final. Não devolve `PhyPwd`, `LogicId` ou `LogicPwd`.
+- O `probe` agora interpreta autorização. Isso não liga a coleta de estado online/offline
+  no painel nem altera a conferência de cadastro das operações, que usa a whitelist.
+- O exemplo `worker.rp1300-ib.env.example` contém `OLT_READ_SERVICE` e `_EXPECT` para Bridge.
+  O texto esperado exige a linha inteira da ONU, LAN e VLAN do perfil. A captura tem VLAN
+  **3001**, mas isso não muda o padrão **2000 + PON** da rede: o perfil escolhe a VLAN.
+- Na VM, copie essas duas linhas para `/etc/gtech-olt/worker.env`, entre aspas simples, e
+  confira novamente `probe.js 1 1`. Mantenha `CAP_PROVISION=false` e
+  `CAP_DEPROVISION=false` até os testes de homologação de escrita.
+- O print do `probe` também confirmou zero descobertas e óptica numérica (-24,43 dBm na ONU,
+  -14,98 dBm na OLT, TX da ONU +5,71 dBm). Falta o arquivo bruto de óptica para versionar a
+  captura, e faltam running-config de VEIP/router e confirmação de `save` na OLT real.
+
 ### Resultado da captura de 2026-12-20 (ONU ligada e não autorizada)
 
 - `show discovery 1/1` é a leitura de descobertas: uma seção por PON (`ONU Unauth Table, SLOT,

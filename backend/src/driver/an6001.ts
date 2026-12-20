@@ -237,6 +237,62 @@ export interface DiscoveryEntry {
   phyIdRaw?: string;
 }
 
+export interface AuthorizationEntry extends WhitelistEntry {
+  status: "A" | "P" | "R";
+  link: "up" | "down";
+  vendor: string;
+  realType: string;
+}
+
+/** RP1300-IB: valida totais, endereço e término; nunca devolve senhas ou IDs lógicos. */
+export function parseAuthorization(output: string, expected: PonAddress): AuthorizationEntry[] {
+  const what = "show authorization";
+  const lines = output.split("\n").map((l) => l.replace(/\r/g, "").trimEnd());
+  const filled = lines.filter((l) => l.trim() !== "");
+  if (!EXEC_OK.test(filled[filled.length - 1]?.trim() ?? "") || filled.filter((l) => EXEC_OK.test(l.trim())).length !== 1) throw new ParseError(`${what}: confirmação ausente ou repetida; resposta incompleta.`);
+  const total = /^-{3,}\s*ONU Auth Table,\s*Total ITEM\s*=\s*(\d+)\s*-{3,}$/i.exec(filled[0]?.trim() ?? "");
+  if (!total) throw new ParseError(`${what}: total de autorização ausente.`);
+  const titleRe = /^-{3,}\s*ONU Auth Table,\s*SLOT\s*=\s*(\d+),\s*PON\s*=\s*(\d+),\s*ITEM\s*=\s*(\d+)\s*-{3,}$/i;
+  const index = lines.findIndex((l) => titleRe.test(l.trim()));
+  for (const line of filled.slice(1)) {
+    if (titleRe.test(line.trim()) || EXEC_OK.test(line.trim())) break;
+    if (!/^A:\s*Authorized\s+P:\s*Preauthorized\s+R:\s*System Reserved$/i.test(line.trim())) throw new ParseError(`${what}: linha inesperada antes da tabela.`);
+  }
+  if (index < 0) {
+    if (Number(total[1]) === 0) return [];
+    throw new ParseError(`${what}: tabela ausente; resposta incompleta.`);
+  }
+  const title = titleRe.exec(lines[index]?.trim() ?? "")!;
+  if (Number(title[1]) !== expected.slot || Number(title[2]) !== expected.pon) throw new ParseError(`${what}: tabela de outra PON.`);
+  let t: Table;
+  try {
+    t = parseTable(lines.slice(index + 1).filter((l) => !EXEC_OK.test(l.trim())).join("\n"), what,
+      (c) => c.includes("slot") && c.includes("onu") && c.includes("phyid") && c.includes("st") && c.includes("ost"),
+      { allowEmpty: /^(phypwd|logicid|logicpwd)$/, hideRows: true });
+  } catch (e) {
+    if (e instanceof ParseError) throw new ParseError(`${what}: tabela fora do formato esperado; resposta incompleta.`);
+    throw e;
+  }
+  if (t.rows.length !== Number(total[1]) || t.rows.length !== Number(title[3])) throw new ParseError(`${what}: contagem divergente; resposta incompleta.`);
+  const field = (r: string[], name: string) => r[col(t.header, new RegExp(`^${name}$`), what)] ?? "";
+  const seen = new Set<number>();
+  return t.rows.map((r) => {
+    const slot = Number(field(r, "slot"));
+    const pon = Number(field(r, "pon"));
+    const onuId = Number(field(r, "onu"));
+    const raw = field(r, "phyid");
+    const phyId = raw.toUpperCase();
+    const status = field(r, "st");
+    const link = field(r, "ost");
+    if (slot !== expected.slot || pon !== expected.pon || !Number.isInteger(onuId) || onuId < 1 || onuId > 128 || !/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: endereço ou serial inválido.`);
+    if (seen.has(onuId)) throw new ParseError(`${what}: ONU-ID repetido.`);
+    if (status !== "A" && status !== "P" && status !== "R") throw new ParseError(`${what}: estado de autorização desconhecido.`);
+    if (link !== "up" && link !== "down") throw new ParseError(`${what}: estado do enlace desconhecido.`);
+    seen.add(onuId);
+    return { slot, pon, onuId, model: field(r, "onutype"), phyId, ...(raw !== phyId ? { phyIdRaw: raw } : {}), status, link, vendor: field(r, "vendor"), realType: field(r, "realtype") };
+  });
+}
+
 const UNAUTH_TITLE = /^-{3,}\s*ONU Unauth Table,\s*SLOT\s*=\s*(\d+),\s*PON\s*=\s*(\d+),\s*ITEM\s*=\s*(\d+)\s*-{3,}$/i;
 const EXEC_OK = /^command executes success\.?$/i;
 /** A lista de não autorizadas traz senhas da ONU: nunca são devolvidas nem citadas em erros. */

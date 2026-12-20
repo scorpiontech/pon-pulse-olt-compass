@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadWorkerConfig } from "../config.js";
-import { commands, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../driver/an6001.js";
+import { commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../driver/an6001.js";
 import { assertSafeCommand, TelnetSession } from "../driver/telnet.js";
 import { anonymize } from "./anonymize.js";
 
@@ -54,7 +54,7 @@ try {
   await capture("show-unauthorized-list", "show unauthorized-list", raw);
   await capture("show-port-authentication-mode", "show port authentication-mode all", raw);
   await capture(`show-discovery.${address.slot}`, `show discovery ${address.frame}/${address.slot}`, (o) => `${parseDiscovery(o, address, false).length} pendente(s) na PON ${pon}`);
-  await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, raw);
+  await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, (o) => parseAuthorization(o, address));
   if (onuId !== null) {
     await capture(`show-onu-running-config.${address.slot}-${pon}-${onuId}`, `show onu running-config ${address.frame}/${address.slot}/${pon} ${onuId}`, raw);
     await session.exec(commands.ponContext(cfg.OLT_CLI_PON_CONTEXT, address));

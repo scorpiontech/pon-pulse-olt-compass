@@ -1,0 +1,15 @@
+onu port vlan 1 eth 1 service 1 tag priority 0 tpid 33024 vid 3001
+onu port vlan 1 eth 1 service 1 type unicast
+!QinQ: Onu qinq policing config---------------------------------
+!QinQ: Onu qinq policing config end---------------------------------
+onu upstream-service-bandwidth 1 ty iptv fix 16 as 0 max 64
+onu upstream-service-bandwidth 1 ty data fix 64 as 0 max 128000
+!ngn voice service config---------------------------------
+
+!onu physical ID Whitelist configuration
+
+whitelist add phy-id ANONE139C6A6 type 5506-01-A1 slot 1 pon 1 onuid 1
+
+!onu password Whitelist configuration
+
+!onu logical SN Whitelist configuration

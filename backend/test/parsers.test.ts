@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { An6001Driver, commands, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
+import { An6001Driver, commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
 import { renderPattern } from "../src/driver/templates.js";
 
@@ -202,6 +202,57 @@ describe("lista de não autorizadas no formato real (show discovery <frame>/<slo
  * pelo parser do seu prefixo e comparado com <nome>.expected.json quando existir.
  */
 const AUTH_MODE_EXPECT = (/^OLT_READ_AUTH_MODE_EXPECT='(.+)'$/m.exec(readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8")) ?? [])[1] ?? "";
+const BRIDGE_EXPECT = (/^OLT_READ_SERVICE_EXPECT='(.+)'$/m.exec(readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8")) ?? [])[1] ?? "";
+const BRIDGE_VARS = { frame: 1, slot: 1, pon: 1, onu: 1, lan: 1, vlan: 3001 };
+
+describe("autorização e serviço Bridge — captura de 2026-12-20", () => {
+  const file = "show-authorization.1-1.2026-12-20.txt";
+  it("lê ONU autorizada e ligada sem devolver campos secretos", () => {
+    expect(parseAuthorization(real(file), PON1)).toEqual([{ slot: 1, pon: 1, onuId: 1, model: "5506-01-A1", phyId: "ANONE139C6A6", status: "A", link: "up", vendor: "ITBS", realType: "R1v2" }]);
+  });
+  it("zero exige total explícito e confirmação, nunca título sozinho", () => {
+    expect(parseAuthorization("----- ONU Auth Table, Total ITEM = 0 -----\nCommand executes success.", PON1)).toEqual([]);
+    expect(() => parseAuthorization("----- ONU Auth Table, Total ITEM = 0 -----", PON1)).toThrow(ParseError);
+    expect(() => parseAuthorization("Command executes success.", PON1)).toThrow(ParseError);
+  });
+  it("recusa tabela cortada e contagens divergentes", () => {
+    const t = real(file);
+    expect(() => parseAuthorization(t.replace("Command executes success.", ""), PON1)).toThrow(ParseError);
+    expect(() => parseAuthorization(t.replace("Total ITEM = 1", "Total ITEM = 2"), PON1)).toThrow(ParseError);
+    expect(() => parseAuthorization(t.replace("PON = 1, ITEM = 1", "PON = 1, ITEM = 2"), PON1)).toThrow(ParseError);
+  });
+  it("recusa outra PON, ONU repetida e estados desconhecidos", () => {
+    const t = real(file);
+    expect(() => parseAuthorization(t, PON3)).toThrow(ParseError);
+    expect(() => parseAuthorization(t.replace(/\bup\b/, "xx"), PON1)).toThrow(ParseError);
+    const row = t.split("\n").find((l) => l.startsWith("1 "))!;
+    const duplicate = t.replace(row, `${row}\n${row}`).replace("Total ITEM = 1", "Total ITEM = 2").replace("PON = 1, ITEM = 1", "PON = 1, ITEM = 2");
+    expect(() => parseAuthorization(duplicate, PON1)).toThrow(/repetido/);
+  });
+  it("ignora campos secretos preenchidos e não os repete em erros", () => {
+    const t = real(file);
+    const lines = t.split("\n");
+    const h = lines.findIndex((l) => l.startsWith("Slot"));
+    const start = lines[h]!.indexOf("PhyPwd");
+    const row = lines[h + 2]!;
+    lines[h + 2] = row.slice(0, start) + "segredo123 "+ row.slice(start + 10);
+    const secret = lines.join("\n");
+    expect(JSON.stringify(parseAuthorization(secret, PON1))).not.toContain("segredo123");
+    expect(() => parseAuthorization(secret.replace("segredo123", "segredo123 sobra"), PON1)).toThrow(ParseError);
+    try { parseAuthorization(secret.replace("segredo123", "segredo123 sobra"), PON1); } catch (e) { expect((e as Error).message).not.toContain("segredo123"); }
+  });
+  it("Bridge confere a linha completa da ONU, LAN e VLAN do perfil", () => {
+    const t = real("show-onu-running-config.1-1-1.2026-12-20.txt");
+    const pattern = renderPattern(BRIDGE_EXPECT, BRIDGE_VARS);
+    expect(pattern.test(t)).toBe(true);
+    expect(renderPattern(BRIDGE_EXPECT, { ...BRIDGE_VARS, vlan: 2001 }).test(t)).toBe(false);
+    expect(renderPattern(BRIDGE_EXPECT, { ...BRIDGE_VARS, onu: 2 }).test(t)).toBe(false);
+    expect(renderPattern(BRIDGE_EXPECT, { ...BRIDGE_VARS, lan: 2 }).test(t)).toBe(false);
+    expect(pattern.test(t.replace("vid 3001", "vid 30010"))).toBe(false);
+    expect(pattern.test(t.replace("vid 3001", "vid 3001 extra"))).toBe(false);
+    expect(pattern.test("onu(1 1 1) not authed.\nCommand executes failed.")).toBe(false);
+  });
+});
 const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   [/^show-version/, (t) => parseVersion(t)],
   [/^show-card-info/, (t) => parseCardInfo(t)],
@@ -214,6 +265,11 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   ],
   [/^show-discovery\.(\d+)/, (t, f) => parseDiscovery(t, { frame: 1, slot: Number((/\.(\d+)/.exec(f) as RegExpExecArray)[1]), pon: 1 }, false)],
   [/^show-onu-optical-info/, (t) => parseOpticalInfo(t)],
+  [/^show-authorization\.(\d+)-(\d+)/, (t, f) => {
+    const m = /\.(\d+)-(\d+)/.exec(f)!;
+    return parseAuthorization(t, { frame: 1, slot: Number(m[1]), pon: Number(m[2]) });
+  }],
+  [/^show-onu-running-config/, (t) => renderPattern(BRIDGE_EXPECT, BRIDGE_VARS).test(t)],
   // Sem interpretador: a conferência é o texto esperado do exemplo de configuração, PON a PON.
   [/^show-port-authentication-mode/, (t) => Array.from({ length: 16 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
 ];
