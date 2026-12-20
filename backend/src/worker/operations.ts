@@ -1,9 +1,9 @@
-import type { OperationChecks, OperationKind, OperationStatus, StepStatus } from "../contract/types.js";
+import type { CustomerAccess, OperationChecks, OperationKind, OperationStatus, ServiceType, StepStatus } from "../contract/types.js";
 import { tx, type Db } from "../db.js";
 import { commands, parseVersion, parseWhitelist, parseDiscovery, type OpticalInfo, type WhitelistEntry } from "../driver/an6001.js";
-import { DeviceError, TransportError } from "../driver/errors.js";
+import { DeviceError, TransportError, ValidationError } from "../driver/errors.js";
 import type { CommandRunner } from "../driver/telnet.js";
-import { renderCommands, renderPattern, type TemplateVars, type WriteSettingsInput } from "../driver/templates.js";
+import { renderCommands, renderPattern, serviceTemplates, type TemplateVars, type WriteSettingsInput } from "../driver/templates.js";
 import { PPPOE_NOTE, type StepKey } from "../operations/plan.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -71,7 +71,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   const { db, settings } = deps;
   const op = (
     await db.query(
-      `select o.*, p.number as pon_number, p.label as pon_label, pv.vlan, pv.lan_port, pv.vlan_mode, pv.line_profile
+      `select o.*, p.number as pon_number, p.label as pon_label, pv.vlan, pv.lan_port, pv.vlan_mode, pv.line_profile, pv.service_type
          from operations o join pon_ports p on p.id = o.pon_id
          left join profile_versions pv on pv.profile_id = o.profile_id and pv.version = o.profile_version
         where o.id = $1 and o.olt_id = $2`,
@@ -88,24 +88,44 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   const checks = op.checks as OperationChecks;
 
   const address = { frame: settings.OLT_PON_FRAME, slot: settings.OLT_PON_SLOT, pon: op.pon_number as number };
-  const vars: TemplateVars = { ...address, onu: op.onu_number, serial: op.serial, model: op.target.model, ...(op.vlan ? { vlan: op.vlan, lan: op.lan_port, vlan_mode: op.vlan_mode, line_profile: op.line_profile } : {}) };
+  const customer = op.customer as CustomerAccess | null;
+  const vars: TemplateVars = {
+    ...address,
+    onu: op.onu_number,
+    // Nos comandos vai o serial como a OLT o exibe; nas comparações, sempre em maiúsculas.
+    serial: op.serial_olt ?? op.serial,
+    model: op.target.model,
+    ...(op.vlan ? { vlan: op.vlan, lan: op.lan_port, vlan_mode: op.vlan_mode, line_profile: op.line_profile } : {}),
+    ...(customer ? { pppoe_user: customer.pppoeUser, pppoe_password: customer.pppoePassword, wifi_ssid: customer.wifiSsid, wifi_password: customer.wifiPassword } : {}),
+  };
   const serial = op.serial as string;
   const onuId = op.onu_number as number;
+  const hasProfile = Boolean(op.vlan);
+  const service = serviceTemplates(settings, (op.service_type ?? "bridge") as ServiceType);
+  /** As senhas do cliente nunca entram em texto gravado (etapas, resumo, auditoria). */
+  const secrets = customer ? [customer.pppoePassword, customer.wifiPassword].filter((v) => v.length > 0) : [];
+  const scrub = (text: string) => secrets.reduce((t, s) => t.split(s).join("***"), text);
+  const rememberSerial = async (raw: string | undefined) => {
+    if (!raw || raw === vars.serial) return;
+    vars.serial = raw;
+    await db.query("update operations set serial_olt = $2 where id = $1", [opId, raw]);
+  };
 
   const setStep = (idx: number, status: StepStatus, detail: string | null, command?: string) =>
     db.query(
       `update operation_steps set status = $3, detail = $4, command = coalesce($5, command),
               started_at = coalesce(started_at, now()), finished_at = case when $3 = 'running' then null else now() end
         where operation_id = $1 and idx = $2`,
-      [opId, idx, status, detail, command ?? null],
+      [opId, idx, status, detail === null ? null : scrub(detail), command ?? null],
     );
 
   async function finish(status: OperationStatus, summary: string, persistence: string): Promise<OperationStatus> {
     const applied = (await db.query("select name from operation_steps where operation_id = $1 and kind = 'write' and status = 'ok' order by idx", [opId])).rows.map((r) => r.name as string);
     await db.query("update operation_steps set status = 'skipped', detail = 'Não executada.' where operation_id = $1 and status = 'pending'", [opId]);
     await db.query(
-      "update operations set status = $2, finished_at = now(), summary = $3, persistence = $4, applied_changes = $5, preconditions = $6, checks = $7, recovery = $8 where id = $1",
-      [opId, status, summary, persistence, JSON.stringify(applied), JSON.stringify(preconditions), JSON.stringify(checks), recovery ? JSON.stringify(recovery) : null],
+      // O acesso do cliente é apagado ao encerrar, com qualquer resultado.
+      "update operations set status = $2, finished_at = now(), summary = $3, persistence = $4, applied_changes = $5, preconditions = $6, checks = $7, recovery = $8, customer = null where id = $1",
+      [opId, status, scrub(summary), persistence, JSON.stringify(applied), JSON.stringify(preconditions), JSON.stringify(checks), recovery ? JSON.stringify(recovery) : null],
     );
     await db.query("insert into audit_log (username, role, action, target, outcome, detail) values ($1, $2, $3, $4, $5, $6)", [
       op!.requested_by_name,
@@ -145,8 +165,8 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     if (w.byId?.phyId === serial) return "absent";
     throw new Review(`O serial aparece na OLT no ONU-ID ${w.bySerial.onuId}, diferente do registrado.`);
   }
-  const serviceText = () => readText(deps, settings.OLT_READ_SERVICE, vars);
-  const probeService = async (): Promise<Probe> => (renderPattern(settings.OLT_READ_SERVICE_EXPECT, vars).test(await serviceText()) ? "applied" : "absent");
+  const serviceText = () => readText(deps, service.read, vars);
+  const probeService = async (): Promise<Probe> => (renderPattern(service.expect, vars).test(await serviceText()) ? "applied" : "absent");
   const hasPersistRead = Boolean(settings.OLT_READ_PERSISTENCE.trim() && settings.OLT_READ_PERSISTENCE_EXPECT.trim());
   const probePersisted = async (): Promise<Probe> =>
     renderPattern(settings.OLT_READ_PERSISTENCE_EXPECT, vars).test(await readText(deps, settings.OLT_READ_PERSISTENCE, vars)) ? "applied" : "absent";
@@ -169,7 +189,8 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     } catch (e) {
       throw new Fail(`Sequência não montada; nenhum comando enviado. ${short(e)}`);
     }
-    const text = cmds.join(" ; ");
+    // O texto gravado na etapa traz as senhas do cliente mascaradas.
+    const text = renderCommands(template, vars, true).join(" ; ");
     // Só uma sequência de um comando (ou idempotente, como gravar) pode ser reenviada com segurança.
     const canResend = cmds.length === 1 || repeatable;
     if (resumed) {
@@ -218,11 +239,14 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
           for (const c of renderCommands(settings.OLT_CLI_DISCOVERY, address)) out += `${await cli.exec(c)}\n`;
           return parseDiscovery(out, address);
         });
-        if (!found.some((d) => d.phyId === serial)) throw new Fail("O alvo mudou: a ONU não aparece mais como descoberta nesta PON.");
+        const hit = found.find((d) => d.phyId === serial);
+        if (!hit) throw new Fail("O alvo mudou: a ONU não aparece mais como descoberta nesta PON.");
+        await rememberSerial(hit.phyIdRaw);
         preconditions.push("Serial presente nas descobertas da PON e ausente da whitelist", `ONU-ID ${onuId} livre na OLT`);
         return { status: "ok", detail: "Alvo confere com a prévia." };
       }
       if (!w.bySerial || w.bySerial.onuId !== onuId) throw new Fail(w.bySerial ? `O alvo mudou: o serial está no ONU-ID ${w.bySerial.onuId} na OLT.` : "O alvo mudou: o serial não está mais autorizado nesta PON.");
+      await rememberSerial(w.bySerial.phyIdRaw);
       preconditions.push(`Serial, PON e ONU-ID ${onuId} conferem com a OLT`);
       if (recovery) {
         const settingsNow = [`Cadastro na OLT: ${w.bySerial.model}, ONU-ID ${w.bySerial.onuId} em ${op!.pon_label}`];
@@ -252,7 +276,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     precheck: () => precheck(),
     authorize: (idx, resumed) => write(idx, settings.OLT_WRITE_AUTHORIZE, probeAuthorized, resumed),
     verify_auth: () => verify(probeAuthorized, `Serial associado ao ONU-ID ${onuId} na whitelist.`, "O comando foi aceito, mas a leitura não mostra o serial associado ao ONU-ID."),
-    service: (idx, resumed) => write(idx, settings.OLT_WRITE_SERVICE, probeService, resumed),
+    service: (idx, resumed) => write(idx, service.write, probeService, resumed),
     verify_service: async () => {
       const r = await verify(probeService, "Serviço lido na OLT confere com o perfil.", "O comando foi aceito, mas a leitura não mostra o serviço do perfil.");
       checks.service = { state: "confirmed", detail: "Serviço configurado na OLT, conferido por leitura." };
@@ -261,11 +285,21 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     deauthorize: (idx, resumed) => write(idx, settings.OLT_WRITE_DEAUTHORIZE, probeRemoved, resumed),
     verify_removed: async () => {
       const r = await verify(probeRemoved, "Serial ausente da whitelist da PON.", "O comando foi aceito, mas o serial continua na whitelist.");
+      // ONU cadastrada fora do painel não tem perfil: não há serviço conhecido para conferir.
+      if (!hasProfile) {
+        checks.service = { state: "not_checked", detail: "ONU sem perfil no painel: só a retirada do cadastro foi conferida por leitura." };
+        return { status: "ok", detail: `${r.detail} Serviço não conferido (ONU sem perfil no painel).` };
+      }
       let left = false;
       let note = "leitura do serviço sem o vínculo";
       try {
         left = (await probeService()) === "applied";
       } catch (e) {
+        // A leitura de um perfil "router" pode depender do acesso do cliente, que não é guardado.
+        if (e instanceof ValidationError) {
+          checks.service = { state: "not_checked", detail: `Cadastro removido; a leitura do serviço não pôde ser montada: ${e.message}` };
+          return { status: "ok", detail: `${r.detail} Serviço não conferido: ${e.message}` };
+        }
         if (!(e instanceof DeviceError)) throw new Review(`Não foi possível ler o serviço depois da remoção: ${short(e)}`);
         note = `a OLT respondeu à leitura do serviço: ${e.message}`;
       }
@@ -344,6 +378,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
         checks.opticalActivation = { state: "not_confirmed", detail: `Sem leitura óptica válida da ONU: ${short(e)}` };
       }
     checks.pppoe = { state: "not_checked", detail: PPPOE_NOTE };
+    if (op.service_type === "veip") checks.pppoe = { state: "not_checked", detail: `Configure PPPoE (VLAN ${op.vlan}) e Wi-Fi na própria ONT. ${PPPOE_NOTE}` };
     return finish("succeeded", `Provisionamento concluído: serial associado ao ONU-ID ${onuId} e serviço conferidos por leitura.${persistence === "confirmed" ? " Persistência confirmada." : " Persistência não comprovada por leitura."}`, persistence);
   }
   await tx(db, async (c) => {

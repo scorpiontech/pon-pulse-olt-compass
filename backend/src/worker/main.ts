@@ -140,7 +140,7 @@ async function pollOperations() {
       async (e) => {
         log(`operação op_${id} interrompida: ${e instanceof Error ? e.message : e}`);
         await db
-          .query("update operations set status = 'needs_review', finished_at = now(), persistence = 'not_confirmed', summary = $2 where id = $1 and status in ('queued', 'running')", [id, "Requer revisão: a execução foi interrompida por erro interno do servidor. Confira o estado na OLT antes de qualquer nova tentativa."])
+          .query("update operations set status = 'needs_review', finished_at = now(), persistence = 'not_confirmed', customer = null, summary = $2 where id = $1 and status in ('queued', 'running')", [id, "Requer revisão: a execução foi interrompida por erro interno do servidor. Confira o estado na OLT antes de qualquer nova tentativa."])
           .catch(() => undefined);
       },
     )

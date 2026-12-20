@@ -11,10 +11,13 @@ import { Field, Panel, Pill, QueryState } from "@/components/olt/ui";
 import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
 import { q } from "@/lib/olt/queries";
-import type { DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
+import { CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, SERVICE_TYPE_LABEL } from "@/lib/olt/types";
+import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
 
 const KIND_LABEL: Record<OperationKind, string> = { provision: "Provisionar ONU", deprovision: "Desprovisionar ONU" };
 const STEP_KIND = { read: "Leitura", write: "Escrita", verify: "Verificação" } as const;
+const EMPTY_CUSTOMER: CustomerAccess = { pppoeUser: "", pppoePassword: "", wifiSsid: "", wifiPassword: "" };
+const CUSTOMER_FIELDS = Object.keys(CUSTOMER_ACCESS_LABELS) as (keyof CustomerAccess)[];
 
 interface Props {
   kind: OperationKind;
@@ -116,6 +119,8 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
   const [profileChoice, setProfileChoice] = useState<string>();
   const [outcome, setOutcome] = useState<DemoOutcome>("success");
   const [confirmSerial, setConfirmSerial] = useState("");
+  // PPPoE e Wi-Fi do cliente ficam só nesta tela até a confirmação; nunca vão na prévia.
+  const [customer, setCustomer] = useState<CustomerAccess>(EMPTY_CUSTOMER);
   // A chave de idempotência nasce com a prévia e é reusada em qualquer reenvio.
   const [draft, setDraft] = useState<{ preview: OperationPreview; key: string }>();
 
@@ -134,11 +139,16 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
       const api = getApi();
       api.setDemoOutcome?.(outcome);
       return api.createOperation(
-        d.preview.requiresSerialConfirmation ? { previewToken: d.preview.previewToken, confirmSerial } : { previewToken: d.preview.previewToken },
+        {
+          previewToken: d.preview.previewToken,
+          ...(d.preview.requiresSerialConfirmation ? { confirmSerial } : {}),
+          ...(d.preview.requiresCustomerAccess ? { customer } : {}),
+        },
         d.key,
       );
     },
     onSuccess: (op) => {
+      setCustomer(EMPTY_CUSTOMER);
       void qc.invalidateQueries({ queryKey: ["operations"] });
       void navigate({ to: "/operacoes/$opId", params: { opId: op.id } });
     },
@@ -159,6 +169,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
         : null;
   const p = draft?.preview;
   const serialOk = !p?.requiresSerialConfirmation || confirmSerial.trim().toUpperCase() === p.target.serial;
+  const customerOk = !p?.requiresCustomerAccess || customerAccessProblem(customer) === null;
 
   return (
     <Panel
@@ -217,7 +228,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                           const why = pr.homologation !== "approved" ? "não homologado" : discovery && !pr.models.includes(discovery.model) ? "modelo incompatível" : null;
                           return (
                             <SelectItem key={pr.id} value={pr.id} disabled={why !== null}>
-                              {pr.name} v{pr.version}
+                              {pr.name} v{pr.version} · {SERVICE_TYPE_LABEL[pr.serviceType]}
                               {why ? ` — ${why}` : ""}
                             </SelectItem>
                           );
@@ -333,7 +344,38 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                   <Input id="wz-confirm" className="max-w-sm font-mono" autoComplete="off" value={confirmSerial} onChange={(e) => setConfirmSerial(e.target.value)} />
                 </div>
               ) : null}
-              <Button variant={kind === "deprovision" ? "destructive" : "default"} disabled={!serialOk || create.isPending} onClick={() => draft && create.mutate(draft)}>
+              {p.requiresCustomerAccess ? (
+                <fieldset className="space-y-3 rounded-md border p-3">
+                  <legend className="px-1 text-sm font-medium">Acesso do cliente</legend>
+                  <p className="text-xs text-muted-foreground">
+                    A OLT grava estes dados na ONT. As senhas não ficam guardadas no painel nem aparecem no histórico da operação.
+                  </p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {CUSTOMER_FIELDS.map((f) => {
+                      const bad = customer[f] !== "" && !new RegExp(CUSTOMER_ACCESS_PATTERNS[f]).test(customer[f]);
+                      return (
+                        <div key={f} className="space-y-1.5">
+                          <Label htmlFor={`wz-${f}`}>{CUSTOMER_ACCESS_LABELS[f]}</Label>
+                          <Input
+                            id={`wz-${f}`}
+                            className="font-mono"
+                            type={f === "pppoePassword" || f === "wifiPassword" ? "password" : "text"}
+                            autoComplete="off"
+                            aria-invalid={bad}
+                            aria-describedby={`wz-${f}-hint`}
+                            value={customer[f]}
+                            onChange={(e) => setCustomer((c) => ({ ...c, [f]: e.target.value }))}
+                          />
+                          <p id={`wz-${f}-hint`} className={bad ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                            {CUSTOMER_ACCESS_HINTS[f]}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ) : null}
+              <Button variant={kind === "deprovision" ? "destructive" : "default"} disabled={!serialOk || !customerOk || create.isPending} onClick={() => draft && create.mutate(draft)}>
                 {create.isPending ? "Enviando…" : IS_DEMO ? "Confirmar e executar (simulado)" : "Confirmar e executar"}
               </Button>
             </div>

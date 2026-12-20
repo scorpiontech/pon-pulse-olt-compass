@@ -131,11 +131,68 @@ export interface OpticalThresholds {
   rxOltCritDbm: number;
 }
 
+/**
+ * Tipo de serviço que o perfil aplica:
+ *  - bridge: VLAN na porta LAN da ONU (PPPoE no roteador do cliente);
+ *  - veip: ONT roteador de outro fabricante; a OLT só entrega a VLAN, PPPoE e Wi-Fi ficam na ONT;
+ *  - router: ONT roteador Fiberhome, com PPPoE e Wi-Fi configurados pela OLT.
+ */
+export type ServiceType = "bridge" | "veip" | "router";
+
+/** Acesso do cliente exigido pelos perfis "router". Enviado só na confirmação; nunca é devolvido. */
+export interface CustomerAccess {
+  pppoeUser: string;
+  pppoePassword: string;
+  wifiSsid: string;
+  wifiPassword: string;
+}
+/** Formato aceito em cada campo: sem espaços nem caracteres que a CLI da OLT interpreta. */
+export const CUSTOMER_ACCESS_PATTERNS = {
+  pppoeUser: "^[A-Za-z0-9._@-]{1,64}$",
+  pppoePassword: "^[A-Za-z0-9._@+=%:*$-]{1,64}$",
+  wifiSsid: "^[A-Za-z0-9._-]{1,32}$",
+  wifiPassword: "^[A-Za-z0-9._@+=%:*$-]{8,63}$",
+} as const satisfies Record<keyof CustomerAccess, string>;
+export const CUSTOMER_ACCESS_LABELS = {
+  pppoeUser: "Usuário PPPoE",
+  pppoePassword: "Senha PPPoE",
+  wifiSsid: "Nome da rede Wi-Fi",
+  wifiPassword: "Senha do Wi-Fi",
+} as const satisfies Record<keyof CustomerAccess, string>;
+export const CUSTOMER_ACCESS_HINTS = {
+  pppoeUser: "Até 64 caracteres: letras, números e . _ @ -",
+  pppoePassword: "Até 64 caracteres, sem espaços: letras, números e . _ @ + = % : * $ -",
+  wifiSsid: "Até 32 caracteres, sem espaços: letras, números e . _ -",
+  wifiPassword: "De 8 a 63 caracteres, sem espaços: letras, números e . _ @ + = % : * $ -",
+} as const satisfies Record<keyof CustomerAccess, string>;
+
+/** Primeiro problema no acesso do cliente, ou null quando os quatro campos são aceitos. */
+export function customerAccessProblem(c: Partial<Record<keyof CustomerAccess, unknown>> | null | undefined): string | null {
+  for (const key of Object.keys(CUSTOMER_ACCESS_PATTERNS) as (keyof CustomerAccess)[]) {
+    const v = c?.[key];
+    if (typeof v !== "string" || !new RegExp(CUSTOMER_ACCESS_PATTERNS[key]).test(v)) return `${CUSTOMER_ACCESS_LABELS[key]} inválido. ${CUSTOMER_ACCESS_HINTS[key]}.`;
+  }
+  return null;
+}
+
+export const SERVICE_TYPE_LABEL: Record<ServiceType, string> = {
+  bridge: "ONU bridge",
+  veip: "ONT de outro fabricante (VLAN na VEIP)",
+  router: "ONT Fiberhome (PPPoE e Wi-Fi pela OLT)",
+};
+/** O que o tipo de serviço aplica na OLT, para a prévia. */
+export function serviceSummary(type: ServiceType, vlan: number, lanPort: number): string {
+  if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT`;
+  if (type === "router") return `PPPoE na VLAN ${vlan} e Wi-Fi 2,4 e 5 GHz configurados pela OLT`;
+  return `VLAN ${vlan} sem tag na porta LAN ${lanPort} (PPPoE no roteador do cliente)`;
+}
+
 export interface Profile {
   id: string;
   name: string;
   version: number;
   models: string[];
+  serviceType: ServiceType;
   authMode: string;
   vlanMode: string;
   vlan: number;
@@ -295,6 +352,8 @@ export interface OperationPreview {
   steps: PlannedStep[];
   warnings: string[];
   requiresSerialConfirmation: boolean;
+  /** true quando o perfil é "router": a confirmação precisa trazer o acesso do cliente. */
+  requiresCustomerAccess: boolean;
   /** Preenchido quando a operação não pode ser confirmada. */
   blockedReason: string | null;
 }
@@ -302,6 +361,8 @@ export interface OperationPreview {
 export interface OperationCreateRequest {
   previewToken: string;
   confirmSerial?: string;
+  /** Obrigatório quando a prévia traz requiresCustomerAccess; recusado nos outros casos. */
+  customer?: CustomerAccess;
 }
 
 export interface OperationStep extends PlannedStep {

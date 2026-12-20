@@ -69,7 +69,17 @@ separação online/offline tem fonte: com `unsupported`, online e offline não s
    `service`, `opticalActivation` e `pppoe`; `recovery` traz o perfil e o estado
    registrados antes de um desprovisionamento.
 
-Erros de `POST /operations`: `400 invalid_preview`, `400 serial_mismatch`, `403 forbidden`,
+Tipos de serviço: `Profile.serviceType` é `bridge` (VLAN na porta LAN), `veip` (ONT de outro
+fabricante: a OLT só entrega a VLAN) ou `router` (ONT Fiberhome com PPPoE e Wi-Fi pela OLT).
+A prévia de um perfil `router` traz `requiresCustomerAccess: true`; a confirmação precisa
+então do campo `customer` (`pppoeUser`, `pppoePassword`, `wifiSsid`, `wifiPassword`, nos
+formatos de `CUSTOMER_ACCESS_PATTERNS`). Esses dados nunca vão na prévia, nunca são
+devolvidos e são apagados do servidor quando a operação termina; nas etapas, as senhas
+aparecem como `***`. Um perfil cujo tipo não tem sequência configurada no worker vem com
+`blockedReason`.
+
+Erros de `POST /operations`: `400 customer_required`, `400 customer_not_applicable`,
+`400 invalid_preview`, `400 serial_mismatch`, `403 forbidden`,
 `409 write_disabled`, `409 preview_expired`, `409 preview_used`, `409 idempotency_conflict`,
 `409 target_changed`, `409 profile_changed`, `409 onu_id_taken`, `409 operation_pending` e
 `409 target_unverified` (PON sem inventário recente).

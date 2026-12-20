@@ -49,7 +49,13 @@ try {
   await capture("show-version", commands.version(), parseVersion);
   await capture("show-card-info", commands.cardInfo(), parseCardInfo);
   await capture(`show-whitelist-phy-id.${address.slot}-${pon}`, commands.whitelist(address), (o) => parseWhitelist(o, address).length + " entradas");
+  // Leituras ainda sem interpretador: a captura é o que permite escrevê-lo. Só comandos "show".
+  const raw = () => "captura gravada; ainda sem interpretador";
+  await capture("show-unauthorized-list", "show unauthorized-list", raw);
+  await capture(`show-discovery.${address.slot}`, `show discovery ${address.frame}/${address.slot}`, raw);
+  await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, raw);
   if (onuId !== null) {
+    await capture(`show-onu-running-config.${address.slot}-${pon}-${onuId}`, `show onu running-config ${address.frame}/${address.slot}/${pon} ${onuId}`, raw);
     await session.exec(commands.ponContext(cfg.OLT_CLI_PON_CONTEXT, address));
     await capture("show-onu-optical-info", commands.opticalInfo(onuId), parseOpticalInfo);
     await session.exec(commands.exit()).catch(() => undefined);

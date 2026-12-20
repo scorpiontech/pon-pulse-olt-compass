@@ -3,6 +3,7 @@ import { countsOf, createDemoApi } from "@/lib/olt/demo/adapter";
 import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
+import { customerAccessProblem } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -115,6 +116,37 @@ describe("operações", () => {
     const b = await api.createOperation({ previewToken: p.previewToken }, "k1");
     expect(b.id).toBe(a.id);
     expect((await api.getOperations({ search: a.id })).total).toBe(1);
+  });
+  it("perfil de ONT com PPPoE e Wi-Fi pela OLT exige o acesso do cliente válido; bridge recusa esses dados", async () => {
+    const api = createDemoApi();
+    const profiles = (await api.getSystem()).profiles;
+    const list = await api.getDiscoveries();
+    const pick = (type: "router" | "bridge") => {
+      const profile = profiles.find((p) => p.serviceType === type && p.homologation === "approved")!;
+      return { profile, discovery: list.find((d) => profile.models.includes(d.model))! };
+    };
+    const customer = { pppoeUser: "cliente@gtech", pppoePassword: "Senha$123", wifiSsid: "Casa_01", wifiPassword: "12345678" };
+    const r = pick("router");
+    const p = await api.previewOperation({ kind: "provision", discoveryId: r.discovery.id, profileId: r.profile.id });
+    expect(p.requiresCustomerAccess).toBe(true);
+    await expect(api.createOperation({ previewToken: p.previewToken }, "kc1")).rejects.toMatchObject({ code: "customer_required" });
+    await expect(api.createOperation({ previewToken: p.previewToken, customer: { ...customer, wifiPassword: "curta" } }, "kc2")).rejects.toMatchObject({ code: "customer_required" });
+    await expect(api.createOperation({ previewToken: p.previewToken, customer: { ...customer, pppoePassword: "duas palavras" } }, "kc3")).rejects.toMatchObject({ code: "customer_required" });
+    const b = pick("bridge");
+    const pb = await api.previewOperation({ kind: "provision", discoveryId: b.discovery.id, profileId: b.profile.id });
+    expect(pb.requiresCustomerAccess).toBe(false);
+    await expect(api.createOperation({ previewToken: pb.previewToken, customer }, "kc4")).rejects.toMatchObject({ code: "customer_not_applicable" });
+    const op = await api.createOperation({ previewToken: p.previewToken, customer }, "kc5");
+    expect(JSON.stringify(op)).not.toContain(customer.pppoePassword);
+  });
+  it("acesso do cliente: só letras, números e pontuação segura, sem espaços", () => {
+    const ok = { pppoeUser: "cliente.01@gtech", pppoePassword: "New7anw409$$", wifiSsid: "Casa-01", wifiPassword: "abc12345" };
+    expect(customerAccessProblem(ok)).toBeNull();
+    expect(customerAccessProblem({ ...ok, wifiPassword: "1234567" })).toMatch(/Senha do Wi-Fi/);
+    expect(customerAccessProblem({ ...ok, wifiSsid: "Minha Casa" })).toMatch(/Nome da rede/);
+    expect(customerAccessProblem({ ...ok, pppoePassword: "a;b" })).toMatch(/Senha PPPoE/);
+    expect(customerAccessProblem({ ...ok, pppoeUser: "quem?" })).toMatch(/Usuário PPPoE/);
+    expect(customerAccessProblem(undefined)).toMatch(/Usuário PPPoE/);
   });
   it("visualizador tem mutações negadas e operador não desprovisiona", async () => {
     const api = createDemoApi();

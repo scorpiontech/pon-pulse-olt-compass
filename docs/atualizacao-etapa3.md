@@ -18,12 +18,14 @@ sudo /opt/gtech-olt/scripts/backup.sh
 sudo systemctl stop gtech-olt-worker gtech-olt-api
 sudo tar -xzf gtech-olt-ubuntu22.04-<nova data>.tar.gz -C /opt --no-same-owner
 cd /opt/gtech-olt/backend && sudo npm ci --omit=dev
-sudo /opt/gtech-olt/scripts/migrate.sh          # aplica 002_operations.sql
+sudo /opt/gtech-olt/scripts/migrate.sh          # aplica as migrações novas (002, 003)
 sudo systemctl start gtech-olt-api gtech-olt-worker
 ```
 
 A migração `002_operations.sql` só cria tabela, colunas e índices novos (prévias, vínculo
-da operação a usuário/alvo/perfil, reserva de ONU-ID). Não altera dados de coleta.
+da operação a usuário/alvo/perfil, reserva de ONU-ID). A `003_service_types.sql` acrescenta o
+tipo de serviço do perfil (os perfis existentes ficam como `bridge`) e duas colunas nas
+operações. Nenhuma altera dados de coleta.
 
 ## 2. Arquivos de configuração
 
@@ -32,6 +34,8 @@ seguro (tudo desligado), então a atualização funciona sem editá-los. Para us
 copie os blocos novos dos modelos:
 
 - `deploy/env/worker.env.example`: bloco "Etapa 3: descobertas e escritas".
+- `deploy/env/worker.rp1300-ib.env.example`: sequências do RP1300-IB já usadas à mão pelo
+  operador (autorizar, bridge, ONT de outro fabricante, ONT Fiberhome, remover, gravar).
 - `deploy/env/api.env.example`: `PREVIEW_TTL_S` (validade da prévia; padrão 300 s).
 
 O worker recusa iniciar se um tipo de escrita for ligado sem as sequências, sem a leitura
@@ -56,6 +60,8 @@ O provisionamento usa a versão mais recente de um perfil com homologação regi
 ```bash
 cd /opt/gtech-olt/backend
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create Residencial --models <MODELO1>,<MODELO2> --vlan <VLAN> --lan 1'
+# Tipo de serviço: --service bridge (padrão), veip (ONT de outro fabricante) ou router (ONT Fiberhome com PPPoE e Wi-Fi pela OLT)
+sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create "Roteador Fiberhome" --service router --models <TIPO> --vlan <VLAN>'
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js approve Residencial 1 "<data, responsável, firmware, nº do registro>"'
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js list'
 ```

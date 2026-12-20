@@ -110,6 +110,13 @@ const workerSchema = z.object({
   /** Leitura que comprova o serviço e o texto esperado na resposta. */
   OLT_READ_SERVICE: z.string().default(""),
   OLT_READ_SERVICE_EXPECT: z.string().default(""),
+  /** Opcionais: serviço dos perfis "veip" (ONT de outro fabricante) e "router" (ONT com PPPoE e Wi-Fi pela OLT). */
+  OLT_WRITE_SERVICE_VEIP: z.string().default(""),
+  OLT_READ_SERVICE_VEIP: z.string().default(""),
+  OLT_READ_SERVICE_VEIP_EXPECT: z.string().default(""),
+  OLT_WRITE_SERVICE_ROUTER: z.string().default(""),
+  OLT_READ_SERVICE_ROUTER: z.string().default(""),
+  OLT_READ_SERVICE_ROUTER_EXPECT: z.string().default(""),
   /** Leitura que comprova a persistência (opcional: sem ela a persistência fica "não confirmada"). */
   OLT_READ_PERSISTENCE: z.string().default(""),
   OLT_READ_PERSISTENCE_EXPECT: z.string().default(""),

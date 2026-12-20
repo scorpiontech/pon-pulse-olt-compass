@@ -1,3 +1,4 @@
+import { CUSTOMER_ACCESS_PATTERNS, type ServiceType } from "../contract/types.js";
 import { ValidationError } from "./errors.js";
 import { assertSafeCommand } from "./telnet.js";
 
@@ -17,6 +18,11 @@ export interface TemplateVars {
   lan?: number;
   vlan_mode?: string;
   line_profile?: string | null;
+  /** Acesso do cliente, só nos perfis "router". As senhas nunca são gravadas nem exibidas. */
+  pppoe_user?: string;
+  pppoe_password?: string;
+  wifi_ssid?: string;
+  wifi_password?: string;
 }
 
 const RULES: Record<keyof TemplateVars, RegExp> = {
@@ -24,29 +30,39 @@ const RULES: Record<keyof TemplateVars, RegExp> = {
   slot: /^\d{1,2}$/,
   pon: /^(?:[1-9]|1[0-6])$/,
   onu: /^(?:[1-9]|[1-9]\d|1[01]\d|12[0-8])$/,
-  serial: /^[0-9A-Z]{8,20}$/,
+  // Como a OLT exibe: o sufixo pode vir em minúsculas (ex.: ITBSf1a6f900).
+  serial: /^[0-9A-Za-z]{8,20}$/,
   model: /^[\w.-]{1,32}$/,
   vlan: /^(?:[1-9]\d{0,2}|[1-3]\d{3}|40[0-8]\d|409[0-4])$/,
   lan: /^(?:[1-9]|1\d|2[0-4])$/,
   vlan_mode: /^[\w-]{1,24}$/,
   line_profile: /^[\w.-]{1,64}$/,
+  pppoe_user: new RegExp(CUSTOMER_ACCESS_PATTERNS.pppoeUser),
+  pppoe_password: new RegExp(CUSTOMER_ACCESS_PATTERNS.pppoePassword),
+  wifi_ssid: new RegExp(CUSTOMER_ACCESS_PATTERNS.wifiSsid),
+  wifi_password: new RegExp(CUSTOMER_ACCESS_PATTERNS.wifiPassword),
 };
+const SECRET_VARS = new Set<string>(["pppoe_password", "wifi_password"]);
+const MASK = "***";
 const TEMPLATE_CHARS = /^[\x20-\x7e]*$/;
 
-function fill(template: string, vars: TemplateVars, escape: (v: string) => string): string {
+function fill(template: string, vars: TemplateVars, escape: (v: string) => string, mask = false): string {
   if (!TEMPLATE_CHARS.test(template)) throw new ValidationError("Sequência com caracteres não permitidos.");
   return template.replace(/\{(\w+)\}/g, (_m, name: string) => {
     if (!(name in RULES)) throw new ValidationError(`Marcador desconhecido na sequência: {${name}}.`);
     const raw = vars[name as keyof TemplateVars];
     const value = raw === null || raw === undefined ? "" : String(raw);
     if (!RULES[name as keyof TemplateVars].test(value)) throw new ValidationError(`Valor inválido ou ausente para {${name}}.`);
-    return escape(value);
+    return mask && SECRET_VARS.has(name) ? MASK : escape(value);
   });
 }
 
-/** Monta os comandos de uma sequência "cmd1;cmd2". Cada comando só tem caracteres imprimíveis. */
-export function renderCommands(template: string, vars: TemplateVars): string[] {
-  const cmds = fill(template, vars, (v) => v)
+/**
+ * Monta os comandos de uma sequência "cmd1;cmd2". Cada comando só tem caracteres imprimíveis.
+ * Com `mask`, as senhas do cliente saem como "***": é o texto que pode ser gravado e exibido.
+ */
+export function renderCommands(template: string, vars: TemplateVars, mask = false): string[] {
+  const cmds = fill(template, vars, (v) => v, mask)
     .split(";")
     .map((c) => c.trim())
     .filter(Boolean);
@@ -78,9 +94,24 @@ export interface WriteSettingsInput {
   OLT_READ_SERVICE_EXPECT: string;
   OLT_READ_PERSISTENCE: string;
   OLT_READ_PERSISTENCE_EXPECT: string;
+  OLT_WRITE_SERVICE_VEIP: string;
+  OLT_READ_SERVICE_VEIP: string;
+  OLT_READ_SERVICE_VEIP_EXPECT: string;
+  OLT_WRITE_SERVICE_ROUTER: string;
+  OLT_READ_SERVICE_ROUTER: string;
+  OLT_READ_SERVICE_ROUTER_EXPECT: string;
 }
 
-const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil" };
+/** Sequência de escrita, leitura e texto esperado do serviço de cada tipo de perfil. */
+export function serviceTemplates(c: WriteSettingsInput, type: ServiceType): { write: string; read: string; expect: string } {
+  if (type === "veip") return { write: c.OLT_WRITE_SERVICE_VEIP, read: c.OLT_READ_SERVICE_VEIP, expect: c.OLT_READ_SERVICE_VEIP_EXPECT };
+  if (type === "router") return { write: c.OLT_WRITE_SERVICE_ROUTER, read: c.OLT_READ_SERVICE_ROUTER, expect: c.OLT_READ_SERVICE_ROUTER_EXPECT };
+  return { write: c.OLT_WRITE_SERVICE, read: c.OLT_READ_SERVICE, expect: c.OLT_READ_SERVICE_EXPECT };
+}
+/** Um tipo de serviço só pode ser usado com as três partes preenchidas. */
+export const serviceConfigured = (c: WriteSettingsInput, type: ServiceType): boolean => Object.values(serviceTemplates(c, type)).every((v) => v.trim() !== "");
+
+const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil", pppoe_user: "cliente", pppoe_password: "senha-exemplo", wifi_ssid: "rede", wifi_password: "senha-exemplo" };
 
 /** Problemas que impedem ligar descobertas ou um tipo de escrita. Lista vazia = pode ligar. */
 export function checkWriteSettings(c: WriteSettingsInput): string[] {
@@ -121,5 +152,18 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
     need("CAP_PROVISION", "OLT_WRITE_SERVICE", c.OLT_WRITE_SERVICE, ["onu"]);
   }
   if (c.CAP_DEPROVISION) need("CAP_DEPROVISION", "OLT_WRITE_DEAUTHORIZE", c.OLT_WRITE_DEAUTHORIZE, ["onu"]);
+  // Tipos opcionais: ou ficam vazios (perfis desse tipo são recusados na prévia) ou completos.
+  if (c.CAP_PROVISION)
+    for (const [suffix, type, extra] of [["VEIP", "veip", []], ["ROUTER", "router", ["pppoe_user", "pppoe_password"]]] as const) {
+      const t = serviceTemplates(c, type);
+      if (!Object.values(t).some((v) => v.trim())) continue;
+      need("CAP_PROVISION", `OLT_WRITE_SERVICE_${suffix}`, t.write, ["onu", ...extra]);
+      need("CAP_PROVISION", `OLT_READ_SERVICE_${suffix}`, t.read, ["onu"]);
+      need("CAP_PROVISION", `OLT_READ_SERVICE_${suffix}_EXPECT`, t.expect, [], true);
+    }
+  // "no whitelist phy-id" sem o serial apaga todas as ONUs da PON nesta CLI.
+  for (const [name, value] of Object.entries(c))
+    if (name.startsWith("OLT_WRITE_") && typeof value === "string" && /no\s+whitelist\s+phy-id(?!\s+\{serial\})/i.test(value))
+      problems.push(`${name}: "no whitelist phy-id" sem {serial} logo em seguida remove todas as ONUs da PON; a sequência foi recusada.`);
   return [...new Set(problems)];
 }

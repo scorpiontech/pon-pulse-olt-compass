@@ -183,6 +183,8 @@ export interface WhitelistEntry {
   onuId: number;
   model: string;
   phyId: string;
+  /** Serial como a OLT o exibe, só quando difere de `phyId` (ex.: ITBSf1a6f900). */
+  phyIdRaw?: string;
 }
 
 /** A whitelist traz a senha da ONU: Phy-Pwd pode vir em branco e a linha nunca é citada em erros. */
@@ -217,19 +219,22 @@ export function parseWhitelist(output: string, expected: PonAddress): WhitelistE
     const slot = Number(r[iSlot]);
     const pon = Number(r[iPon]);
     const onuId = Number(r[iOnu]);
-    const phyId = (r[iPhy] as string).toUpperCase();
+    const raw = r[iPhy] as string;
+    const phyId = raw.toUpperCase();
     if (![slot, pon, onuId].every(Number.isInteger) || onuId < 1 || onuId > 128) throw new ParseError(`${what}: endereço inválido na linha "${r[iSlot]} ${r[iPon]} ${r[iOnu]}".`);
     if (slot !== expected.slot || pon !== expected.pon) throw new ParseError(`${what}: a resposta traz ${slot}/${pon}, mas a consulta foi para ${expected.slot}/${expected.pon}.`);
     if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado: "${phyId}".`);
     if (seen.has(onuId)) throw new ParseError(`${what}: ONU-ID ${onuId} repetido na resposta.`);
     seen.add(onuId);
-    return { slot, pon, onuId, model: r[iType] as string, phyId };
+    return { slot, pon, onuId, model: r[iType] as string, phyId, ...(raw !== phyId ? { phyIdRaw: raw } : {}) };
   });
 }
 
 export interface DiscoveryEntry {
   phyId: string;
   model: string;
+  /** Serial como a OLT o exibe, só quando difere de `phyId`. */
+  phyIdRaw?: string;
 }
 
 /**
@@ -245,12 +250,13 @@ export function parseDiscovery(output: string, expected: PonAddress): DiscoveryE
   const iPon = t.header.findIndex((h) => /^pon$/.test(h));
   const seen = new Set<string>();
   return t.rows.map((r) => {
-    const phyId = (r[iPhy] as string).toUpperCase();
+    const raw = r[iPhy] as string;
+    const phyId = raw.toUpperCase();
     if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado: "${phyId}".`);
     if ((iSlot >= 0 && Number(r[iSlot]) !== expected.slot) || (iPon >= 0 && Number(r[iPon]) !== expected.pon)) throw new ParseError(`${what}: a resposta não é da PON ${expected.slot}/${expected.pon} consultada.`);
     if (seen.has(phyId)) throw new ParseError(`${what}: PHY-ID ${phyId} repetido na resposta.`);
     seen.add(phyId);
-    return { phyId, model: r[iType] as string };
+    return { phyId, model: r[iType] as string, ...(raw !== phyId ? { phyIdRaw: raw } : {}) };
   });
 }
 

@@ -20,7 +20,10 @@ import type {
   SystemInfo,
   TrafficHistory,
   TrafficPoint,
+  CustomerAccess,
+  ServiceType,
 } from "../contract/types.js";
+import { customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../contract/types.js";
 import { iso, tx, type Db } from "../db.js";
 import { initialChecks, planFor } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
@@ -505,6 +508,11 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     if (c?.state === "verified") return null;
     return `${WRITE_DISABLED} ${c?.reason ?? NOT_REPORTED}`;
   }
+  /** Motivo pelo qual o tipo de serviço do perfil não pode ser aplicado, ou null. */
+  async function serviceOff(type: ServiceType): Promise<string | null> {
+    if ((await capabilities()).get(`service_${type}`)?.state === "verified") return null;
+    return `O tipo de serviço deste perfil (${SERVICE_TYPE_LABEL[type]}) não tem sequência configurada no servidor local.`;
+  }
   async function ponProblem(pon: Row): Promise<string | null> {
     const interval = (await collectors()).get("inventory")?.interval_s ?? 90;
     if (!pon.inventory_at || pon.inventory_error || Date.now() - pon.inventory_at.getTime() > interval * STALE_FACTOR * 1000)
@@ -552,6 +560,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
       const onuNumber = await freeOnuId(d.pon_id);
       blocked.push(
         pv.homologation !== "approved" ? `Perfil não homologado: ${pv.homologation_note || "sem registro de homologação."}` : null,
+        await serviceOff(pv.service_type),
         (pv.models as string[]).includes(d.model) ? null : `O perfil não é compatível com o modelo ${d.model}.`,
         await ponProblem(d),
         onuNumber === null ? `Não há ONU-ID livre em ${d.pon_label}.` : null,
@@ -566,14 +575,17 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         target,
         profile: { id: ids.profile(pv.profile_id), name: pv.name, version: pv.version },
         vlan: pv.vlan,
-        services: [`Autenticação: ${pv.auth_mode}`, `VLAN ${pv.vlan} (${pv.vlan_mode}) na porta LAN ${pv.lan_port}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
+        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, pv.vlan, pv.lan_port)}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
         effect: `Autoriza a ONU ${d.serial} em ${d.pon_label} com o ONU-ID ${onuNumber ?? "—"} e aplica o serviço do perfil.`,
         steps,
         warnings: [
           "O ONU-ID é reservado na confirmação; antes de qualquer escrita o servidor relê a OLT e interrompe se o alvo tiver mudado.",
           "Serviço configurado, ativação óptica e teste PPPoE são conferidos separadamente; o painel não testa PPPoE.",
+          ...(pv.service_type === "router" ? ["O usuário e a senha PPPoE e o Wi-Fi do cliente são pedidos na confirmação e apagados do servidor ao fim da operação."] : []),
+          ...(pv.service_type === "veip" ? ["Neste tipo a OLT só entrega a VLAN: PPPoE e Wi-Fi precisam ser configurados na própria ONT."] : []),
         ],
         requiresSerialConfirmation: false,
+        requiresCustomerAccess: pv.service_type === "router",
         blockedReason: blocked.find((b) => b) ?? null,
       };
     }
@@ -598,6 +610,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         "O perfil aplicado e o estado lido na OLT são registrados para recuperação; o histórico da ONU é preservado.",
       ],
       requiresSerialConfirmation: true,
+      requiresCustomerAccess: false,
       blockedReason: blocked.find((b) => b) ?? null,
     };
   });
@@ -606,7 +619,10 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     const auth = req.auth as AuthContext;
     const key = req.headers["idempotency-key"];
     if (typeof key !== "string" || !/^[\w-]{8,128}$/.test(key)) throw new HttpError(400, "invalid_request", "Cabeçalho Idempotency-Key ausente ou inválido.");
-    const body = z.strictObject({ previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional() }).parse(req.body);
+    const text = z.string().max(64);
+    const body = z
+      .strictObject({ previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiPassword: text }).optional() })
+      .parse(req.body);
     const hash = tokenHash(body.previewToken);
     const view = async (id: number) => {
       const row = (await db.query("select * from operations where id = $1", [id])).rows[0] as Row;
@@ -647,6 +663,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         if (stale) throw new HttpError(409, "target_unverified", stale);
         let profile: Row | null = null;
         let recovery: Row | null = null;
+        let customer: CustomerAccess | null = null;
         const preconditions: string[] = ["Prévia válida, vinculada ao solicitante, ao alvo e à versão do perfil"];
         if (kind === "provision") {
           const d = (await c.query("select * from discoveries where id = $1 and gone_at is null", [pv.discovery_id])).rows[0] as Row | undefined;
@@ -658,9 +675,19 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
           if (latest.homologation !== "approved" || !(latest.models as string[]).includes(pv.target.model)) throw new HttpError(409, "profile_changed", "O perfil deixou de estar homologado para este modelo. Gere uma nova prévia.");
           if (pv.onu_number < 1 || (await c.query("select 1 from onus where pon_id = $1 and onu_number = $2 and removed_at is null", [pv.pon_id, pv.onu_number])).rowCount)
             throw new HttpError(409, "onu_id_taken", `O ONU-ID ${pv.onu_number} não está mais livre em ${pv.target.ponLabel}. Gere uma nova prévia.`);
+          // PPPoE e Wi-Fi do cliente só entram (e são exigidos) nos perfis "router".
+          if (latest.service_type === "router") {
+            const problem = customerAccessProblem(body.customer);
+            if (problem) throw new HttpError(400, "customer_required", problem);
+            customer = body.customer as CustomerAccess;
+          } else if (body.customer) throw new HttpError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
+          const off = await serviceOff(latest.service_type);
+          if (off) throw new HttpError(409, "write_disabled", off);
           profile = { id: ids.profile(latest.profile_id), name: latest.name, version: latest.version };
+          if (customer) preconditions.push("Acesso do cliente (PPPoE e Wi-Fi) informado na confirmação; as senhas não são guardadas");
           preconditions.push("Descoberta pendente na PON informada", `Perfil ${latest.name} v${latest.version} homologado e compatível com o modelo`, `ONU-ID ${pv.onu_number} reservado sem conflito no painel`);
         } else {
+          if (body.customer) throw new HttpError(400, "customer_not_applicable", "A remoção não usa dados de acesso do cliente.");
           const o = (await c.query(`${ONU_SELECT} where o.id = $1 and o.removed_at is null`, [pv.onu_ref])).rows[0] as Row | undefined;
           if (!o || o.serial !== pv.serial || o.pon_id !== pv.pon_id || o.onu_number !== pv.onu_number || (o.profile_version ?? null) !== (pv.profile_version ?? null))
             throw new HttpError(409, "target_changed", "O alvo mudou depois da prévia: serial, PON, ONU-ID ou perfil não conferem mais. Gere uma nova prévia.");
@@ -671,7 +698,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             profile,
             settings: [
               `Endereço: ${pv.target.ponLabel}, ONU-ID ${o.onu_number}, modelo ${o.model}${o.label ? `, identificação "${o.label}"` : ""}`,
-              ...(applied ? [`Serviço do perfil: VLAN ${applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
+              ...(applied ? [`Serviço do perfil: ${SERVICE_TYPE_LABEL[(applied.service_type ?? "bridge") as ServiceType]}, VLAN ${applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
             ],
           };
           preconditions.push("ONU presente no inventário com o serial informado", "Serial confirmado pelo solicitante", "Perfil aplicado registrado para recuperação");
@@ -679,9 +706,9 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         const id = (
           await c.query(
             `insert into operations (olt_id, kind, status, simulated, target, profile, requested_by_name, requested_by_role, idempotency_key, preconditions,
-                                     user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks)
-             values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) returning id`,
-            [oltId, kind, JSON.stringify(pv.target), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind))],
+                                     user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks, customer)
+             values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) returning id`,
+            [oltId, kind, JSON.stringify(pv.target), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind)), customer ? JSON.stringify(customer) : null],
           )
         ).rows[0].id as number;
         for (const [i, st] of planFor(kind).entries())

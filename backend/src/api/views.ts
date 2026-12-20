@@ -183,6 +183,7 @@ export function profileView(versions: Row[]): Profile {
     name: cur.name,
     version: cur.version,
     models: cur.models,
+    serviceType: cur.service_type ?? "bridge",
     authMode: cur.auth_mode,
     vlanMode: cur.vlan_mode,
     vlan: cur.vlan,

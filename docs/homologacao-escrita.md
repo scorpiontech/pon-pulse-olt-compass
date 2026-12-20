@@ -43,11 +43,27 @@ não existe.
 | `OLT_WRITE_SAVE` | Gravar a configuração | — |
 | `OLT_READ_PERSISTENCE` + `_EXPECT` (opcional) | Comprovar que a configuração foi gravada | — |
 
+As sequências que o operador já usa à mão no RP1300-IB (autorizar, bridge, ONT de outro
+fabricante, ONT Fiberhome com PPPoE e Wi-Fi, remover e gravar) estão prontas em
+`deploy/env/worker.rp1300-ib.env.example`. As leituras de conferência ainda dependem de
+captura real (`probe.js`), e sem elas nenhuma escrita liga.
+
+Tipos de serviço: o perfil escolhe a sequência com `profile.js create ... --service
+bridge|veip|router`. `veip` usa `OLT_WRITE_SERVICE_VEIP` e `router` usa
+`OLT_WRITE_SERVICE_ROUTER`, cada um com a sua leitura (`OLT_READ_SERVICE_<TIPO>` +
+`_EXPECT`); um tipo sem os três campos fica bloqueado na prévia. No tipo `router` o painel
+pede usuário e senha PPPoE, nome e senha do Wi-Fi na confirmação: os valores só aceitam
+letras, números e pontuação sem efeito na CLI, as senhas saem como `***` nas etapas e são
+apagadas do banco quando a operação termina.
+
 Regras das sequências: comandos separados por `;` (inclua a entrada e a saída do contexto
 da PON quando o comando exigir); marcadores aceitos `{frame} {slot} {pon} {onu} {serial}
-{model} {vlan} {lan} {vlan_mode} {line_profile}`; `_EXPECT` é expressão regular e pode usar
+{model} {vlan} {lan} {vlan_mode} {line_profile}` (e `{pppoe_user} {pppoe_password} {wifi_ssid}
+{wifi_password}` no serviço `router`); `_EXPECT` é expressão regular e pode usar
 os mesmos marcadores (ex.: o ONU-ID e a VLAN do alvo). Uma sequência de autorização ou
-remoção sem o marcador do alvo é recusada na partida do worker.
+remoção sem o marcador do alvo é recusada na partida do worker, assim como qualquer
+sequência com `no whitelist phy-id` sem `{serial}` logo depois (nesta CLI isso apaga todas
+as ONUs da PON). O `{serial}` é enviado como a OLT o exibe, com as minúsculas.
 
 Se a saída de `OLT_CLI_DISCOVERY` não for uma tabela com `Phy-ID` e `Type`, não ligue
 `CAP_DISCOVERY`: o interpretador (`parseDiscovery` em `backend/src/driver/an6001.ts`)
@@ -87,6 +103,18 @@ precisa ser ajustado ao formato real primeiro. Traga a captura para `backend/fix
 | 3.13 | Derrubar o Telnet da VM durante a autorização (`ufw`/ACL) | Releitura ao voltar; se a leitura confirmar, segue; senão "Requer revisão" | |
 | 3.14 | `systemctl restart gtech-olt-worker` durante a execução | Ao subir, relê a OLT antes de continuar; nunca repete escrita às cegas | |
 
+### 3B. Outros tipos de serviço
+
+Repita 3.1 a 3.5 com uma ONU de bancada de cada tipo que for usar.
+
+| # | Teste | Esperado | Resultado |
+|---|---|---|---|
+| 3B.1 | Perfil `veip`, ONT de outro fabricante | VLAN entregue; o painel avisa que PPPoE e Wi-Fi ficam na ONT | |
+| 3B.2 | Perfil `router`, ONT Fiberhome Wi-Fi 6 | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
+| 3B.3 | Detalhe da operação e `operation_steps` no banco | Senhas como `***`; `operations.customer` nulo ao final | |
+| 3B.4 | Perfil `router` em ONT de banda única ou Wi-Fi 5 | A OLT recusa o comando; operação para no serviço, autorização listada como aplicada | |
+| 3B.5 | Senha com espaço ou `;` na confirmação | Recusada antes de criar a operação | |
+
 ## 4. Desprovisionamento
 
 Só depois da seção 3 aprovada. Ligue `CAP_DEPROVISION=true` e reinicie o worker.
@@ -101,6 +129,7 @@ Só depois da seção 3 aprovada. Ligue `CAP_DEPROVISION=true` e reinicie o work
 | 4.6 | Detalhe da operação | "Registro para recuperação" com perfil, versão, VLAN e o serviço lido antes | |
 | 4.7 | Tela da ONU e histórico de operações | Histórico e eventos preservados | |
 | 4.8 | Mover a ONU de ONU-ID à mão entre a prévia e a confirmação | Interrompida na releitura, nenhuma escrita | |
+| 4.10 | Remover uma ONU cadastrada à mão (sem perfil no painel) | Cadastro removido e conferido; "Serviço configurado" fica como não verificado | |
 | 4.9 | Reprovisionar a ONU usando o registro de recuperação | Serviço de volta com o mesmo perfil | |
 
 ## 5. Registro

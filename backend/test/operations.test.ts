@@ -35,6 +35,18 @@ const WRITE_ENV = {
   OLT_READ_PERSISTENCE: "show saved {pon}",
   OLT_READ_PERSISTENCE_EXPECT: "saved: yes",
 };
+// Tipos de serviço opcionais (também sintéticos).
+const ROUTER_ENV = {
+  OLT_WRITE_SERVICE_ROUTER: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};exit",
+  OLT_READ_SERVICE_ROUTER: "show onu wan {pon} {onu}",
+  OLT_READ_SERVICE_ROUTER_EXPECT: "^onu {onu} pppoe {pppoe_user}$",
+};
+const VEIP_ENV = {
+  OLT_WRITE_SERVICE_VEIP: "interface pon {frame}/{slot}/{pon};onu veip {onu} vlan {vlan};exit",
+  OLT_READ_SERVICE_VEIP: "show onu veip {pon} {onu}",
+  OLT_READ_SERVICE_VEIP_EXPECT: "^onu {onu} veip {vlan}$",
+};
+const CUSTOMER = { pppoeUser: "cliente.teste@gtech", pppoePassword: "Pppoe$Segredo-1", wifiSsid: "Casa_Teste", wifiPassword: "Wifi$Segredo-2" };
 const workerCfg = (over: Record<string, string> = {}): WorkerConfig => loadWorkerConfig({ ...WRITE_ENV, CAP_PROVISION: "true", CAP_DEPROVISION: "true", ...over });
 
 /** OLT sintética em memória: mantém whitelist, descobertas, serviços e gravação, com falhas injetáveis. */
@@ -42,6 +54,8 @@ class FakeOlt implements CommandRunner {
   whitelist = new Map<number, { serial: string; model: string }>();
   discovered = new Map<string, string>();
   services = new Map<number, number>();
+  wan = new Map<number, string>();
+  veip = new Map<number, number>();
   saved = true;
   firmware = "RP1300-IB";
   /** Resposta completa de show version, quando o teste precisa do formato por placa. */
@@ -85,6 +99,17 @@ class FakeOlt implements CommandRunner {
       this.saved = false;
       return "";
     }
+    if ((m = /^onu wan-cfg (\d+) vlan \d+ user (\S+) pass \S+$/.exec(c))) {
+      this.wan.set(Number(m[1]), m[2] as string);
+      return "";
+    }
+    if (/^onu wifi \d+ ssid \S+ key \S+$/.test(c)) return "";
+    if ((m = /^show onu wan 3 (\d+)$/.exec(c))) return this.wan.has(Number(m[1])) ? `onu ${m[1]} pppoe ${this.wan.get(Number(m[1]))}` : "no wan configured";
+    if ((m = /^onu veip (\d+) vlan (\d+)$/.exec(c))) {
+      this.veip.set(Number(m[1]), Number(m[2]));
+      return "";
+    }
+    if ((m = /^show onu veip 3 (\d+)$/.exec(c))) return this.veip.has(Number(m[1])) ? `onu ${m[1]} veip ${this.veip.get(Number(m[1]))}` : "no veip configured";
     if ((m = /^show onu service 3 (\d+)$/.exec(c))) return this.services.has(Number(m[1])) ? `onu ${m[1]} vlan ${this.services.get(Number(m[1]))}` : "no service configured";
     if ((m = /^no onu service 3 (\d+)$/.exec(c))) {
       this.services.delete(Number(m[1]));
@@ -133,9 +158,38 @@ describe("sequências e liberação de escrita", () => {
     expect(renderPattern("^onu {onu} ", v).test("onu 5 vlan 100")).toBe(true);
     expect(renderPattern("^onu {onu} ", v).test("onu 55 vlan 100")).toBe(false);
   });
+  it("tipos de serviço opcionais: ficam bloqueados sem sequência completa e exigem o login do cliente no roteador", () => {
+    const base = capabilitiesFor(workerCfg());
+    expect(base.find((c) => c.id === "service_bridge")?.state).toBe("verified");
+    expect(base.find((c) => c.id === "service_router")?.state).toBe("disabled");
+    expect(base.find((c) => c.id === "service_veip")?.state).toBe("disabled");
+    const all = capabilitiesFor(workerCfg({ ...ROUTER_ENV, ...VEIP_ENV }));
+    expect(all.filter((c) => c.id.startsWith("service_")).every((c) => c.state === "verified")).toBe(true);
+    // Provisionamento desligado: nenhum tipo de serviço fica liberado.
+    expect(capabilitiesFor(workerCfg({ ...ROUTER_ENV, CAP_PROVISION: "false" })).filter((c) => c.id.startsWith("service_")).every((c) => c.state === "disabled")).toBe(true);
+    expect(() => workerCfg({ ...ROUTER_ENV, OLT_READ_SERVICE_ROUTER_EXPECT: "" })).toThrow(/OLT_READ_SERVICE_ROUTER_EXPECT/);
+    expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: "onu wan-cfg {onu} vlan {vlan}" })).toThrow(/\{pppoe_user\}/);
+    expect(() => workerCfg({ ...VEIP_ENV, OLT_WRITE_SERVICE_VEIP: "onu veip all" })).toThrow(/\{onu\}/);
+  });
+  it("'no whitelist phy-id' sem o serial é recusado: nesta CLI ele apaga todas as ONUs da PON", () => {
+    expect(() => workerCfg({ OLT_WRITE_DEAUTHORIZE: "interface pon 1/1/{pon};no whitelist phy-id;no whitelist {onu};exit" })).toThrow(/todas as ONUs/);
+    expect(() => workerCfg({ OLT_WRITE_DEAUTHORIZE: "interface pon 1/1/{pon};no whitelist phy-id {onu};exit" })).toThrow(/todas as ONUs/);
+    expect(checkWriteSettings(workerCfg({ OLT_WRITE_DEAUTHORIZE: "interface pon 1/1/{pon};no whitelist {onu};exit" }))).toEqual([]);
+  });
+  it("acesso do cliente: valores com espaço, ';' ou '?' não montam comando e as senhas saem mascaradas no texto gravado", () => {
+    const v = { frame: 1, slot: 1, pon: 3, onu: 5, pppoe_user: "cliente@gtech", pppoe_password: "Abc$123", wifi_ssid: "Casa", wifi_password: "12345678" };
+    const tpl = "wan {onu} {pppoe_user} {pppoe_password};wifi {onu} {wifi_ssid} {wifi_password}";
+    expect(renderCommands(tpl, v)).toEqual(["wan 5 cliente@gtech Abc$123", "wifi 5 Casa 12345678"]);
+    expect(renderCommands(tpl, v, true)).toEqual(["wan 5 cliente@gtech ***", "wifi 5 Casa ***"]);
+    for (const bad of [{ pppoe_password: "a;reboot" }, { pppoe_password: "duas palavras" }, { wifi_ssid: "Casa?" }, { wifi_password: "curta" }, { pppoe_user: "" }])
+      expect(() => renderCommands(tpl, { ...v, ...bad })).toThrow(ValidationError);
+    // O serial vai como a OLT o exibe.
+    expect(renderCommands("a {serial}", { ...v, serial: "ITBSf1a6f900" })).toEqual(["a ITBSf1a6f900"]);
+  });
   it("descobertas: resposta fora do formato é erro, nunca lista vazia", () => {
     const a = { frame: 1, slot: 1, pon: 3 };
     expect(parseDiscovery("Phy-ID  Type\nSYNT00000B01 ONU-B1", a)).toEqual([{ phyId: "SYNT00000B01", model: "ONU-B1" }]);
+    expect(parseDiscovery("Phy-ID  Type\nSYNTab00cd01 ONU-B1", a)).toEqual([{ phyId: "SYNTAB00CD01", phyIdRaw: "SYNTab00cd01", model: "ONU-B1" }]);
     expect(parseDiscovery("Phy-ID  Type\nTotal: 0", a)).toEqual([]);
     expect(() => parseDiscovery("", a)).toThrow(ParseError);
     expect(() => parseDiscovery("Slot Pon Phy-ID Type\n1 4 SYNT00000B01 ONU-B1", a)).toThrow(ParseError);
@@ -517,6 +571,134 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
       const kept = (await t.db.query("select removed_at is not null as removed, (select count(*)::int from onu_address_history where onu_id = o.id) as hist, (select count(*)::int from onu_events where onu_id = o.id and kind = 'operation') as ev from onus o where id = $1", [onuDb])).rows[0];
       expect(kept).toEqual({ removed: true, hist: 1, ev: 1 });
       expect((await app.inject({ method: "GET", url: `/api/v1/operations/${op.id}`, headers: { cookie: viewer.cookie } })).json().recovery.profile.name).toBe("Residencial");
+    });
+
+    it("ONU cadastrada fora do painel (sem perfil): a remoção confere a whitelist e não inventa conferência de serviço", async () => {
+      olt.whitelist.set(11, { serial: "SYNTab00cf02", model: "ONU-B1" });
+      const id = (await t.db.query("insert into onus (olt_id, serial, model, pon_id, onu_number) values ($1, 'SYNTAB00CF02', 'ONU-B1', $2, 11) returning id", [t.oltId, ponId])).rows[0].id;
+      const p = await previewRemove(admin, `onu_${id}`);
+      const res = await post("/operations", admin, { previewToken: p.previewToken, confirmSerial: "SYNTAB00CF02" }, { "idempotency-key": key() });
+      expect(res.statusCode, res.body).toBe(201);
+      expect(await run(res.json().id)).toBe("succeeded");
+      expect(olt.whitelist.has(11)).toBe(false);
+      // O comando leva o serial como a OLT o exibe (minúsculas preservadas).
+      expect(olt.sent).toContain("no whitelist phy-id SYNTab00cf02 pon 3 onuid 11");
+      expect((await opRow(res.json().id)).checks.service.state).toBe("not_checked");
+    });
+
+    it("serial com minúsculas na OLT: a autorização envia o serial como a OLT o exibe", async () => {
+      olt.discovered.set("SYNTab00cf03", "ONU-B1");
+      const d = (await t.db.query("insert into discoveries (olt_id, serial, model, pon_id) values ($1, 'SYNTAB00CF03', 'ONU-B1', $2) returning id", [t.oltId, ponId])).rows[0].id;
+      const p = await previewProvision(operator, `dsc_${d}`);
+      const res = await post("/operations", operator, { previewToken: p.previewToken }, { "idempotency-key": key() });
+      expect(res.statusCode, res.body).toBe(201);
+      expect(await run(res.json().id)).toBe("succeeded");
+      expect(olt.sent.some((c) => c.startsWith("whitelist add phy-id SYNTab00cf03 "))).toBe(true);
+      expect((await opRow(res.json().id)).serial).toBe("SYNTAB00CF03");
+    });
+
+    describe("ONT com PPPoE e Wi-Fi pela OLT e ONT de outro fabricante", () => {
+      let routerProfile: number;
+      let veipProfile: number;
+      const SECRETS = [CUSTOMER.pppoePassword, CUSTOMER.wifiPassword];
+      const previewWith = async (profile: number, serial: string) => (await post("/operations/preview", operator, { kind: "provision", discoveryId: await discover(serial), profileId: `prf_${profile}` })).json();
+      beforeAll(async () => {
+        for (const [name, type] of [["Roteador", "router"], ["Outro fabricante", "veip"]] as const) {
+          const id = (await t.db.query("insert into profiles (name) values ($1) returning id", [name])).rows[0].id as number;
+          await t.db.query(
+            "insert into profile_versions (profile_id, version, models, auth_mode, vlan_mode, vlan, lan_port, homologation, homologation_note, thresholds, service_type) values ($1, 1, '{ONU-B1}', 'Whitelist física (PHY-ID)', 'tag', 2003, 1, 'approved', 'teste sintético', '{}', $2)",
+            [id, type],
+          );
+          if (type === "router") routerProfile = id;
+          else veipProfile = id;
+        }
+      });
+
+      it("perfil de um tipo sem sequência configurada fica bloqueado na prévia e na confirmação", async () => {
+        const p = await previewWith(routerProfile, "SYNT00000G01");
+        expect(p.blockedReason).toMatch(/não tem sequência configurada/);
+        const res = await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() });
+        expect(res.statusCode).toBe(409);
+        expect((await t.db.query("select count(*)::int as n from operations where serial = 'SYNT00000G01'")).rows[0].n).toBe(0);
+      });
+
+      it("roteador: exige o acesso do cliente válido na confirmação; bridge recusa esses dados", async () => {
+        await enable(ROUTER_ENV);
+        const p = await previewWith(routerProfile, "SYNT00000G02");
+        expect(p.blockedReason).toBeNull();
+        expect(p.requiresCustomerAccess).toBe(true);
+        expect(JSON.stringify(p)).not.toMatch(/wan-cfg/);
+        expect((await post("/operations", operator, { previewToken: p.previewToken }, { "idempotency-key": key() })).json().error.code).toBe("customer_required");
+        for (const bad of [{ wifiPassword: "curta" }, { pppoePassword: "duas palavras" }, { wifiSsid: "Casa;reboot" }, { pppoeUser: "" }])
+          expect((await post("/operations", operator, { previewToken: p.previewToken, customer: { ...CUSTOMER, ...bad } }, { "idempotency-key": key() })).json().error.code).toBe("customer_required");
+        expect((await t.db.query("select count(*)::int as n from operations where serial = 'SYNT00000G02'")).rows[0].n).toBe(0);
+        const bridge = await previewProvision(operator, await discover("SYNT00000G03"));
+        expect(bridge.requiresCustomerAccess).toBe(false);
+        expect((await post("/operations", operator, { previewToken: bridge.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json().error.code).toBe("customer_not_applicable");
+      });
+
+      it("roteador: aplica PPPoE e Wi-Fi, confere por leitura e não guarda nem exibe as senhas", async () => {
+        await enable(ROUTER_ENV);
+        const p = await previewWith(routerProfile, "SYNT00000G04");
+        const res = await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() });
+        expect(res.statusCode, res.body).toBe(201);
+        const op = res.json();
+        for (const s of SECRETS) expect(res.body).not.toContain(s);
+        expect(await run(op.id, deps(ROUTER_ENV))).toBe("succeeded");
+        // A OLT recebeu os valores reais...
+        expect(olt.sent).toContain(`onu wan-cfg ${op.target.onuId} vlan 2003 user ${CUSTOMER.pppoeUser} pass ${CUSTOMER.pppoePassword}`);
+        expect(olt.sent).toContain(`onu wifi ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
+        expect(olt.wan.get(op.target.onuId)).toBe(CUSTOMER.pppoeUser);
+        // ...e nada gravado no banco ou devolvido pela API traz as senhas.
+        const row = await opRow(op.id);
+        expect(row.customer).toBeNull();
+        expect(row.checks.service.state).toBe("confirmed");
+        const stored = JSON.stringify([row, await t.db.query("select * from operation_steps where operation_id = $1", [row.id]).then((r) => r.rows), await t.db.query("select * from audit_log").then((r) => r.rows)]);
+        const view = (await app.inject({ method: "GET", url: `/api/v1/operations/${op.id}`, headers: { cookie: viewer.cookie } })).body;
+        for (const s of SECRETS) {
+          expect(stored).not.toContain(s);
+          expect(view).not.toContain(s);
+        }
+        expect(view).toContain("pass ***");
+        expect(view).toContain("key ***");
+      });
+
+      it("roteador: comando recusado pela OLT falha sem expor a senha na mensagem e apaga o acesso do cliente", async () => {
+        await enable(ROUTER_ENV);
+        const p = await previewWith(routerProfile, "SYNT00000G05");
+        const op = (await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect((await opRow(op.id)).customer).toMatchObject({ pppoeUser: CUSTOMER.pppoeUser });
+        olt.faults.set("onu wifi", "refuse");
+        expect(await run(op.id, deps(ROUTER_ENV))).toBe("failed");
+        const row = await opRow(op.id);
+        expect(row.customer).toBeNull();
+        expect(row.summary).toMatch(/A OLT recusou o comando/);
+        const text = JSON.stringify([row, await stepsOf(op.id)]);
+        for (const s of SECRETS) expect(text).not.toContain(s);
+        expect(row.applied_changes.join(" ")).toMatch(/Autorizar/);
+      });
+
+      it("roteador desligado depois do pedido: a etapa do serviço não envia nada", async () => {
+        await enable(ROUTER_ENV);
+        const p = await previewWith(routerProfile, "SYNT00000G06");
+        const op = (await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect(await run(op.id, deps())).toBe("failed");
+        expect(olt.sent.some((c) => c.startsWith("onu wan-cfg") || c.startsWith("onu wifi"))).toBe(false);
+        expect((await opRow(op.id)).customer).toBeNull();
+      });
+
+      it("ONT de outro fabricante: a OLT só entrega a VLAN e o painel avisa que PPPoE e Wi-Fi ficam na ONT", async () => {
+        await enable(VEIP_ENV);
+        const p = await previewWith(veipProfile, "SYNT00000G07");
+        expect(p.blockedReason).toBeNull();
+        expect(p.requiresCustomerAccess).toBe(false);
+        expect(p.warnings.join(" ")).toMatch(/própria ONT/);
+        const op = (await post("/operations", operator, { previewToken: p.previewToken }, { "idempotency-key": key() })).json();
+        expect(await run(op.id, deps(VEIP_ENV))).toBe("succeeded");
+        expect(olt.veip.get(op.target.onuId)).toBe(2003);
+        expect(olt.services.size).toBe(0);
+        expect((await opRow(op.id)).checks.pppoe.detail).toMatch(/própria ONT/);
+      });
     });
 
     it("desprovisionamento: alvo que mudou de ONU-ID na OLT interrompe antes de qualquer escrita", async () => {

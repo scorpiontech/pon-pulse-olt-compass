@@ -35,7 +35,7 @@ export const DEFAULT_PATTERNS = {
 
 /** Só caracteres imprimíveis: nenhum comando carrega quebra de linha ou controle. */
 export function assertSafeCommand(cmd: string): void {
-  if (cmd.length === 0 || cmd.length > 200 || !/^[\x20-\x7e]+$/.test(cmd)) throw new ValidationError("Comando com caracteres não permitidos.");
+  if (cmd.length === 0 || cmd.length > 400 || !/^[\x20-\x7e]+$/.test(cmd)) throw new ValidationError("Comando com caracteres não permitidos.");
 }
 
 function clean(text: string): string {

@@ -103,6 +103,15 @@ somente leitura restrita ao IP da VM.
   PON fica com o último inventário válido. Se voltar a acontecer com `CAP_INVENTORY=true`,
   anote o horário e o que estava sendo feito na OLT.
 
+### Capturas que faltam para ligar o provisionamento
+
+`probe.js <pon> [onu-id]` agora também grava, sem interpretar, as leituras que ainda não têm
+resposta real: `show unauthorized-list`, `show discovery <frame>/<slot>`,
+`show authorization <frame>/<slot>/<pon>` e, com o ONU-ID, `show onu running-config`.
+Rode com uma ONU ligada e **ainda não autorizada** em alguma PON, para a lista de
+descobertas vir preenchida, e envie os arquivos. Em `show onu running-config` de ONT
+roteador o `probe` mascara a senha PPPoE e a chave do Wi-Fi, mas confira antes de enviar.
+
 | # | Teste (depois de `CAP_INVENTORY=true`) | Esperado |
 |---|---|---|
 | 3.1 | Total por PON × `show whitelist phy-id` | Iguais; PON vazia mostra 0 "porta verificada" |

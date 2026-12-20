@@ -17,6 +17,7 @@ import type {
   Session,
   Uplink,
 } from "../types";
+import { customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../types";
 import {
   buildDemoState,
   iso,
@@ -479,7 +480,7 @@ export function createDemoApi(seedNow?: number): OltApi {
           vlan: profile.vlan,
           services: [
             `Autenticação: ${profile.authMode}`,
-            `VLAN ${profile.vlan} (${profile.vlanMode}) na porta LAN ${profile.lanPort}`,
+            `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, profile.vlan, profile.lanPort)}`,
             profile.lineProfile ? `Line profile ${profile.lineProfile}` : "Sem line profile",
           ],
           effect: `Autoriza a ONU ${d.serial} em ${d.ponLabel} com o ONU-ID ${onuId} e aplica o serviço do perfil.`,
@@ -489,6 +490,7 @@ export function createDemoApi(seedNow?: number): OltApi {
             "Se a ONU estiver offline ao final, a ativação óptica e o PPPoE ainda precisam ser confirmados.",
           ],
           requiresSerialConfirmation: false,
+          requiresCustomerAccess: profile.serviceType === "router",
           blockedReason: blocked,
         };
         s.previews.set(token, { preview, expiresAt, discoveryId: d.id, onuId: null });
@@ -518,6 +520,7 @@ export function createDemoApi(seedNow?: number): OltApi {
           "O perfil aplicado é registrado para recuperação; o histórico da ONU é preservado no painel.",
         ],
         requiresSerialConfirmation: true,
+        requiresCustomerAccess: false,
         blockedReason: blocked,
       };
       s.previews.set(token, { preview, expiresAt, discoveryId: null, onuId: o.id });
@@ -543,6 +546,11 @@ export function createDemoApi(seedNow?: number): OltApi {
       if (p.blockedReason) throw new ApiError(409, "blocked", p.blockedReason);
       if (p.requiresSerialConfirmation && req.confirmSerial?.trim().toUpperCase() !== p.target.serial)
         throw new ApiError(400, "serial_mismatch", "O serial digitado não confere com o alvo.");
+      // O acesso do cliente só é aceito (e exigido) nos perfis "router"; a demonstração não o guarda.
+      if (p.requiresCustomerAccess) {
+        const problem = customerAccessProblem(req.customer);
+        if (problem) throw new ApiError(400, "customer_required", problem);
+      } else if (req.customer) throw new ApiError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
       const busy = s.operations.some((r) => !r.finalized && viewOp(r, now).finishedAt === null);
       if (busy) throw new ApiError(409, "olt_busy", "Já existe uma operação em andamento nesta OLT.");
       if (p.kind === "provision" && !s.discoveries.some((d) => d.id === pr.discoveryId))
