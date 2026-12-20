@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { An6001Driver, commands, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
+import { renderPattern } from "../src/driver/templates.js";
 
 const dir = (name: string) => path.resolve(import.meta.dirname, "../fixtures", name);
 const synthetic = (file: string) => readFileSync(path.join(dir("synthetic"), file), "utf8");
@@ -200,6 +201,7 @@ describe("lista de não autorizadas no formato real (show discovery <frame>/<slo
  * Ponto de entrada para capturas reais: todo arquivo em fixtures/real é interpretado
  * pelo parser do seu prefixo e comparado com <nome>.expected.json quando existir.
  */
+const AUTH_MODE_EXPECT = (/^OLT_READ_AUTH_MODE_EXPECT='(.+)'$/m.exec(readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8")) ?? [])[1] ?? "";
 const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   [/^show-version/, (t) => parseVersion(t)],
   [/^show-card-info/, (t) => parseCardInfo(t)],
@@ -212,6 +214,8 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   ],
   [/^show-discovery\.(\d+)/, (t, f) => parseDiscovery(t, { frame: 1, slot: Number((/\.(\d+)/.exec(f) as RegExpExecArray)[1]), pon: 1 }, false)],
   [/^show-onu-optical-info/, (t) => parseOpticalInfo(t)],
+  // Sem interpretador: a conferência é o texto esperado do exemplo de configuração, PON a PON.
+  [/^show-port-authentication-mode/, (t) => Array.from({ length: 17 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
 ];
 const realFiles = existsSync(dir("real")) ? readdirSync(dir("real")).filter((f) => f.endsWith(".txt")) : [];
 

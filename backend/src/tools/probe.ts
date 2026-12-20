@@ -52,6 +52,7 @@ try {
   // Leituras ainda sem interpretador: a captura é o que permite escrevê-lo. Só comandos "show".
   const raw = () => "captura gravada; ainda sem interpretador";
   await capture("show-unauthorized-list", "show unauthorized-list", raw);
+  await capture("show-port-authentication-mode", "show port authentication-mode all", raw);
   await capture(`show-discovery.${address.slot}`, `show discovery ${address.frame}/${address.slot}`, (o) => `${parseDiscovery(o, address, false).length} pendente(s) na PON ${pon}`);
   await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, raw);
   if (onuId !== null) {

@@ -140,8 +140,12 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
     } catch {
       problems.push("WRITE_FIRMWARE_MATCH não é uma expressão regular válida.");
     }
-    need(flag, "OLT_READ_AUTH_MODE", c.OLT_READ_AUTH_MODE, ["pon"]);
+    need(flag, "OLT_READ_AUTH_MODE", c.OLT_READ_AUTH_MODE);
     need(flag, "OLT_READ_AUTH_MODE_EXPECT", c.OLT_READ_AUTH_MODE_EXPECT, [], true);
+    // A PON tem de ser nomeada: no comando, ou no texto esperado quando o comando lista todas
+    // (RP1300-IB: "show port authentication-mode all"). Sem isso outra PON aprovaria a escrita.
+    if (c.OLT_READ_AUTH_MODE.trim() && c.OLT_READ_AUTH_MODE_EXPECT.trim() && !c.OLT_READ_AUTH_MODE.includes("{pon}") && !c.OLT_READ_AUTH_MODE_EXPECT.includes("{pon}"))
+      problems.push("OLT_READ_AUTH_MODE ou OLT_READ_AUTH_MODE_EXPECT precisa conter {pon} para conferir a PON da operação.");
     need(flag, "OLT_WRITE_SAVE", c.OLT_WRITE_SAVE);
     need(flag, "OLT_READ_SERVICE", c.OLT_READ_SERVICE, ["onu"]);
     need(flag, "OLT_READ_SERVICE_EXPECT", c.OLT_READ_SERVICE_EXPECT, [], true);

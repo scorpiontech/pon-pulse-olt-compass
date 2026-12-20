@@ -1,0 +1,17 @@
+slot 1 pon 1 ,auth mode is physical id.
+slot 1 pon 2 ,auth mode is physical id.
+slot 1 pon 3 ,auth mode is physical id.
+slot 1 pon 4 ,auth mode is physical id.
+slot 1 pon 5 ,auth mode is physical id.
+slot 1 pon 6 ,auth mode is physical id.
+slot 1 pon 7 ,auth mode is physical id.
+slot 1 pon 8 ,auth mode is physical id.
+slot 1 pon 9 ,auth mode is physical id.
+slot 1 pon 10 ,auth mode is physical id.
+slot 1 pon 11 ,auth mode is physical id.
+slot 1 pon 12 ,auth mode is physical id.
+slot 1 pon 13 ,auth mode is physical id.
+slot 1 pon 14 ,auth mode is physical id.
+slot 1 pon 15 ,auth mode is physical id.
+slot 1 pon 16 ,auth mode is physical id.
+-----  PON AUTH, ITEM=16 -----

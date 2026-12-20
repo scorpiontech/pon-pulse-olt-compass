@@ -35,7 +35,7 @@ não existe.
 | Chave em `worker.env` | O que precisa fazer | Marcadores obrigatórios |
 |---|---|---|
 | `OLT_CLI_DISCOVERY` | Listar ONUs vistas e não autorizadas. No RP1300-IB: `show discovery {frame}/{slot}` (a resposta diz a PON de cada ONU) | `{pon}` ou `{slot}` |
-| `OLT_READ_AUTH_MODE` + `_EXPECT` | Mostrar o modo de autenticação da PON; `_EXPECT` é o texto do modo homologado (whitelist física) | `{pon}` |
+| `OLT_READ_AUTH_MODE` + `_EXPECT` | Mostrar o modo de autenticação da PON; `_EXPECT` é o texto do modo homologado (whitelist física). No RP1300-IB: `show port authentication-mode all` com `^slot {slot} pon {pon} ,auth mode is physical id[.]` | `{pon}` no comando ou no `_EXPECT` |
 | `OLT_WRITE_AUTHORIZE` | Autorizar o serial no ONU-ID informado | `{serial}`, `{onu}` |
 | `OLT_WRITE_SERVICE` | Aplicar o serviço do perfil (VLAN, porta LAN) | `{onu}` |
 | `OLT_READ_SERVICE` + `_EXPECT` | Mostrar o serviço da ONU; `_EXPECT` casa só quando o serviço existe | `{onu}` |

@@ -158,6 +158,18 @@ describe("sequências e liberação de escrita", () => {
     expect(renderPattern("^onu {onu} ", v).test("onu 5 vlan 100")).toBe(true);
     expect(renderPattern("^onu {onu} ", v).test("onu 55 vlan 100")).toBe(false);
   });
+  it("modo de autenticação: a PON tem de estar no comando ou no texto esperado", () => {
+    const all = "show port authentication-mode all";
+    const expectPon = "^slot {slot} pon {pon} ,auth mode is physical id[.]";
+    expect(checkWriteSettings(workerCfg({ OLT_READ_AUTH_MODE: all, OLT_READ_AUTH_MODE_EXPECT: expectPon }))).toEqual([]);
+    expect(checkWriteSettings(workerCfg({ OLT_READ_AUTH_MODE: all, OLT_READ_AUTH_MODE_EXPECT: "auth mode is physical id" })).join(" ")).toMatch(/precisa conter \{pon\}/);
+    // Resposta real lista todas as PONs: só a linha da PON da operação aprova.
+    const v = { frame: 1, slot: 1, pon: 1, onu: 5, serial: "SYNT00000A01", model: "ONU-B1" };
+    const out = "slot 1 pon 1 ,auth mode is password.\r\nslot 1 pon 10 ,auth mode is physical id.\r\nslot 1 pon 2 ,auth mode is physical id.\r\n";
+    expect(renderPattern(expectPon, v).test(out)).toBe(false);
+    expect(renderPattern(expectPon, { ...v, pon: 2 }).test(out)).toBe(true);
+    expect(renderPattern(expectPon, { ...v, pon: 10 }).test(out)).toBe(true);
+  });
   it("tipos de serviço opcionais: ficam bloqueados sem sequência completa e exigem o login do cliente no roteador", () => {
     const base = capabilitiesFor(workerCfg());
     expect(base.find((c) => c.id === "service_bridge")?.state).toBe("verified");

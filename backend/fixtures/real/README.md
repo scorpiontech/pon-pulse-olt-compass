@@ -12,6 +12,7 @@ Convenção, lida automaticamente por `test/parsers.test.ts`:
 | `show-whitelist-phy-id.<slot>-<pon>*.txt` | `parseWhitelist` |
 | `show-discovery.<slot>*.txt` | `parseDiscovery` (PON 1) |
 | `show-onu-optical-info*.txt` | `parseOpticalInfo` |
+| `show-port-authentication-mode*.txt` | texto esperado de `OLT_READ_AUTH_MODE_EXPECT` em `deploy/env/worker.rp1300-ib.env.example`, PON a PON |
 
 Para cada `nome.txt`, um `nome.expected.json` opcional traz o resultado esperado, conferido
 à mão contra a saída. Sem ele, o teste só exige que a captura seja interpretada sem erro.

@@ -11,7 +11,8 @@
 - [x] `show discovery <frame>/<slot>` interpretado pela captura real (um comando por slot); `Command executes failed.` vira comando recusado.
 - [ ] Conferir `show discovery` sem ONU pendente antes de ligar `CAP_DISCOVERY`.
 - [ ] Definir `OLT_READ_SERVICE*` e os `_EXPECT` a partir de `show onu running-config` real de cada tipo.
-- [ ] Descobrir o comando que mostra o modo de autenticação da PON (`OLT_READ_AUTH_MODE`).
+- [x] Modo de autenticação da PON: `show port authentication-mode all`, conferido pela captura real (todas as 16 PONs em `physical id`).
+- [ ] Descobrir a leitura de potência óptica por ONU (`show optical monitor 1/1` só mostra a monitoração desligada; `show onu optical-info` ainda não foi testado com ONU ativa).
 - [ ] Conferir se `save` pede confirmação e se comandos longos (PPPoE/Wi-Fi) voltam com eco quebrado.
 - [ ] Sequência para ONT Wi-Fi 5 ou de banda única (hoje só o padrão Wi-Fi 6 de duas bandas).
 - [ ] Entender por que a OLT às vezes devolve só o título da whitelist (voltou a acontecer em 2026-12-20, com a ONU 1 fora da autorização).
