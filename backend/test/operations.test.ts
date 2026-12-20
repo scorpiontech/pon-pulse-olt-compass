@@ -162,7 +162,7 @@ describe("sequências e liberação de escrita", () => {
     const all = "show port authentication-mode all";
     const expectPon = "^slot {slot} pon {pon} ,auth mode is physical id[.]";
     expect(checkWriteSettings(workerCfg({ OLT_READ_AUTH_MODE: all, OLT_READ_AUTH_MODE_EXPECT: expectPon }))).toEqual([]);
-    expect(checkWriteSettings(workerCfg({ OLT_READ_AUTH_MODE: all, OLT_READ_AUTH_MODE_EXPECT: "auth mode is physical id" })).join(" ")).toMatch(/precisa conter \{pon\}/);
+    expect(() => workerCfg({ OLT_READ_AUTH_MODE: all, OLT_READ_AUTH_MODE_EXPECT: "auth mode is physical id" })).toThrow(/precisa conter \{pon\}/);
     // Resposta real lista todas as PONs: só a linha da PON da operação aprova.
     const v = { frame: 1, slot: 1, pon: 1, onu: 5, serial: "SYNT00000A01", model: "ONU-B1" };
     const out = "slot 1 pon 1 ,auth mode is password.\r\nslot 1 pon 10 ,auth mode is physical id.\r\nslot 1 pon 2 ,auth mode is physical id.\r\n";

@@ -215,7 +215,7 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   [/^show-discovery\.(\d+)/, (t, f) => parseDiscovery(t, { frame: 1, slot: Number((/\.(\d+)/.exec(f) as RegExpExecArray)[1]), pon: 1 }, false)],
   [/^show-onu-optical-info/, (t) => parseOpticalInfo(t)],
   // Sem interpretador: a conferência é o texto esperado do exemplo de configuração, PON a PON.
-  [/^show-port-authentication-mode/, (t) => Array.from({ length: 17 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
+  [/^show-port-authentication-mode/, (t) => Array.from({ length: 16 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
 ];
 const realFiles = existsSync(dir("real")) ? readdirSync(dir("real")).filter((f) => f.endsWith(".txt")) : [];
 
