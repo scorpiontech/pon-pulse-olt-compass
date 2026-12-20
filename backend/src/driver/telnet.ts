@@ -30,7 +30,7 @@ export const DEFAULT_PATTERNS = {
   login: /(?:user ?name|login)\s*:\s*$/i,
   password: /password\s*:\s*$/i,
   pager: /-{2,}\s*more\s*-{2,}\s*$|press any key to continue.*$/i,
-  error: /^\s*(?:%|error\b|unknown command|invalid (?:input|command|parameter)|incomplete command|command not found)/im,
+  error: /^\s*(?:%|error\b|unknown command|invalid (?:input|command|parameter)|incomplete command|command not found|command executes failed)/im,
 } as const;
 
 /** Só caracteres imprimíveis: nenhum comando carrega quebra de linha ou controle. */

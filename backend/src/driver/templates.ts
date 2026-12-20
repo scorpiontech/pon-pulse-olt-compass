@@ -126,7 +126,11 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
       problems.push(`${name}: ${(e as Error).message}`);
     }
   };
-  if (c.CAP_DISCOVERY) need("CAP_DISCOVERY", "OLT_CLI_DISCOVERY", c.OLT_CLI_DISCOVERY, ["pon"]);
+  if (c.CAP_DISCOVERY) // Por PON ({pon}) ou por slot ({slot}): no segundo caso a própria resposta tem de dizer a PON.
+  if (c.CAP_DISCOVERY) {
+    need("CAP_DISCOVERY", "OLT_CLI_DISCOVERY", c.OLT_CLI_DISCOVERY);
+    if (c.OLT_CLI_DISCOVERY.trim() && !/\{pon\}|\{slot\}/.test(c.OLT_CLI_DISCOVERY)) problems.push("OLT_CLI_DISCOVERY precisa conter {pon} ou {slot}.");
+  }
   for (const [on, flag] of [[c.CAP_PROVISION, "CAP_PROVISION"], [c.CAP_DEPROVISION, "CAP_DEPROVISION"]] as const) {
     if (!on) continue;
     if (!c.CAP_INVENTORY) problems.push(`${flag} exige CAP_INVENTORY (a releitura usa a whitelist).`);

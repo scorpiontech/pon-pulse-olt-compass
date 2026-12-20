@@ -8,11 +8,12 @@
 
 ## Depende de capturas da OLT real
 
-- [ ] Interpretar `show unauthorized-list` / `show discovery` (formato real desconhecido) para ligar `CAP_DISCOVERY`; hoje a leitura exige um comando por PON.
+- [x] `show discovery <frame>/<slot>` interpretado pela captura real (um comando por slot); `Command executes failed.` vira comando recusado.
+- [ ] Conferir `show discovery` sem ONU pendente antes de ligar `CAP_DISCOVERY`.
 - [ ] Definir `OLT_READ_SERVICE*` e os `_EXPECT` a partir de `show onu running-config` real de cada tipo.
 - [ ] Descobrir o comando que mostra o modo de autenticação da PON (`OLT_READ_AUTH_MODE`).
 - [ ] Conferir se `save` pede confirmação e se comandos longos (PPPoE/Wi-Fi) voltam com eco quebrado.
 - [ ] Sequência para ONT Wi-Fi 5 ou de banda única (hoje só o padrão Wi-Fi 6 de duas bandas).
-- [ ] Entender por que a OLT às vezes devolve só o título da whitelist.
+- [ ] Entender por que a OLT às vezes devolve só o título da whitelist (voltou a acontecer em 2026-12-20, com a ONU 1 fora da autorização).
 - [ ] Capturar `show onu optical-info` e uma ONU com `Phy-Pwd` preenchida.
 - [ ] Homologar SNMP (uplinks) e, por fim, cada escrita conforme `docs/homologacao-escrita.md`.

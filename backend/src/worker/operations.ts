@@ -237,7 +237,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
         const found = await read(deps, async (cli) => {
           let out = "";
           for (const c of renderCommands(settings.OLT_CLI_DISCOVERY, address)) out += `${await cli.exec(c)}\n`;
-          return parseDiscovery(out, address);
+          return parseDiscovery(out, address, settings.OLT_CLI_DISCOVERY.includes("{pon}"));
         });
         const hit = found.find((d) => d.phyId === serial);
         if (!hit) throw new Fail("O alvo mudou: a ONU não aparece mais como descoberta nesta PON.");

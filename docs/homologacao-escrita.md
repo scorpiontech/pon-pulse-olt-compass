@@ -34,7 +34,7 @@ não existe.
 
 | Chave em `worker.env` | O que precisa fazer | Marcadores obrigatórios |
 |---|---|---|
-| `OLT_CLI_DISCOVERY` | Listar ONUs vistas e não autorizadas da PON, em tabela com colunas `Phy-ID` e `Type` | `{pon}` |
+| `OLT_CLI_DISCOVERY` | Listar ONUs vistas e não autorizadas. No RP1300-IB: `show discovery {frame}/{slot}` (a resposta diz a PON de cada ONU) | `{pon}` ou `{slot}` |
 | `OLT_READ_AUTH_MODE` + `_EXPECT` | Mostrar o modo de autenticação da PON; `_EXPECT` é o texto do modo homologado (whitelist física) | `{pon}` |
 | `OLT_WRITE_AUTHORIZE` | Autorizar o serial no ONU-ID informado | `{serial}`, `{onu}` |
 | `OLT_WRITE_SERVICE` | Aplicar o serviço do perfil (VLAN, porta LAN) | `{onu}` |
@@ -65,7 +65,8 @@ remoção sem o marcador do alvo é recusada na partida do worker, assim como qu
 sequência com `no whitelist phy-id` sem `{serial}` logo depois (nesta CLI isso apaga todas
 as ONUs da PON). O `{serial}` é enviado como a OLT o exibe, com as minúsculas.
 
-Se a saída de `OLT_CLI_DISCOVERY` não for uma tabela com `Phy-ID` e `Type`, não ligue
+No RP1300-IB a resposta de `show discovery <frame>/<slot>` já é interpretada (captura de
+2026-12-20). Para outro comando: se a saída não for uma tabela com `Phy-ID` e `Type`, não ligue
 `CAP_DISCOVERY`: o interpretador (`parseDiscovery` em `backend/src/driver/an6001.ts`)
 precisa ser ajustado ao formato real primeiro. Traga a captura para `backend/fixtures/real/`.
 

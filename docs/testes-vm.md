@@ -112,6 +112,21 @@ Rode com uma ONU ligada e **ainda não autorizada** em alguma PON, para a lista 
 descobertas vir preenchida, e envie os arquivos. Em `show onu running-config` de ONT
 roteador o `probe` mascara a senha PPPoE e a chave do Wi-Fi, mas confira antes de enviar.
 
+### Resultado da captura de 2026-12-20 (ONU ligada e não autorizada)
+
+- `show discovery 1/1` é a leitura de descobertas: uma seção por PON (`ONU Unauth Table, SLOT,
+  PON, ITEM`), tabela com `OnuType` e `PhyId`, e `Command executes success.` no fim. O driver
+  confere o slot, a contagem `ITEM` e a confirmação; as colunas `PhyPwd`, `LogicId` e
+  `LogicPwd` nunca são lidas e o `probe` as grava como `***`.
+- `show unauthorized-list` **não** é usado: o título disse `ITEM = 0` com uma ONU na tabela e a
+  resposta não traz slot nem PON.
+- `show authorization 1/1/1` sem ONU autorizada devolve `ONU Auth Table, Total ITEM = 0`; o
+  formato com ONU ainda não foi visto.
+- `show onu running-config` de ONU não autorizada devolve `onu(1 1 1) not authed.` e
+  `Command executes failed.`; essa frase agora é tratada como comando recusado pela OLT.
+- Falta conferir: `show discovery` sem nenhuma ONU pendente (o driver só aceita a resposta
+  vazia com a confirmação da OLT), e o `running-config` de uma ONU autorizada de cada tipo.
+
 | # | Teste (depois de `CAP_INVENTORY=true`) | Esperado |
 |---|---|---|
 | 3.1 | Total por PON × `show whitelist phy-id` | Iguais; PON vazia mostra 0 "porta verificada" |

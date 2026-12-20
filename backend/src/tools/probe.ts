@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadWorkerConfig } from "../config.js";
-import { commands, parseCardInfo, parseOpticalInfo, parseVersion, parseWhitelist } from "../driver/an6001.js";
+import { commands, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../driver/an6001.js";
 import { assertSafeCommand, TelnetSession } from "../driver/telnet.js";
 import { anonymize } from "./anonymize.js";
 
@@ -52,7 +52,7 @@ try {
   // Leituras ainda sem interpretador: a captura é o que permite escrevê-lo. Só comandos "show".
   const raw = () => "captura gravada; ainda sem interpretador";
   await capture("show-unauthorized-list", "show unauthorized-list", raw);
-  await capture(`show-discovery.${address.slot}`, `show discovery ${address.frame}/${address.slot}`, raw);
+  await capture(`show-discovery.${address.slot}`, `show discovery ${address.frame}/${address.slot}`, (o) => `${parseDiscovery(o, address, false).length} pendente(s) na PON ${pon}`);
   await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, raw);
   if (onuId !== null) {
     await capture(`show-onu-running-config.${address.slot}-${pon}-${onuId}`, `show onu running-config ${address.frame}/${address.slot}/${pon} ${onuId}`, raw);

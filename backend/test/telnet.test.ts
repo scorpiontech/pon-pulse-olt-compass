@@ -92,6 +92,15 @@ describe("sessão Telnet", () => {
     await expect(session.exec("show nada")).rejects.toBeInstanceOf(DeviceError);
   });
 
+  it("\"Command executes failed.\" do RP1300-IB é erro do equipamento", async () => {
+    olt = await fakeOlt({ "show onu running-config 1/1/1 1": "onu(1 1 1) not authed.\r\n\r\nCommand executes failed.", "show discovery 1/1": "Command executes success." });
+    session = await connect();
+    const err = await session.exec("show onu running-config 1/1/1 1").catch((e) => e);
+    expect(err).toBeInstanceOf(DeviceError);
+    expect((err as Error).message).toContain("not authed");
+    expect(await session.exec("show discovery 1/1")).toBe("Command executes success.");
+  });
+
   it("sinaliza timeout depois do envio do comando", async () => {
     olt = await fakeOlt({});
     session = await connect("segredo", 400);

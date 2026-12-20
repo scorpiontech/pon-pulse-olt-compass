@@ -97,4 +97,13 @@ describe("anonimização de capturas", () => {
     expect(out).toMatch(/^1 3 1 ONU-B1 ANON[0-9A-F]{8} /);
     expect(anonymize("x FHTT1234ABCD")).toBe(anonymize("x FHTT1234ABCD"));
   });
+
+  it("mascara as colunas de senha e de identificação lógica das tabelas", () => {
+    const table = ["No  OnuType     PhyId        PhyPwd     LogicId    LogicPwd  Why", "--- ----------- ------------ ---------- ---------- --------- ---", "1   5506-01-A1  FHTT1234ABCD 123456789  cliente7   s3nha     1", "2   5506-01-A1  FHTT1234ABCE                                 1", "", "Command executes success."].join("\n");
+    const out = anonymize(table).split("\n");
+    expect(out[2]).toMatch(/^1   5506-01-A1  ANON[0-9A-F]{8} \*\*\*        \*\*\*        \*\*\*       1$/);
+    expect(out.join("\n")).not.toMatch(/123456789|cliente7|s3nha/);
+    expect(out[3]).not.toContain("***");
+    expect(out[5]).toBe("Command executes success.");
+  });
 });

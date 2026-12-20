@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { An6001Driver, commands, parseCardInfo, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
+import { An6001Driver, commands, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
 
 const dir = (name: string) => path.resolve(import.meta.dirname, "../fixtures", name);
@@ -138,6 +138,64 @@ describe("driver AN6001-G16 — formato real do RP1300-IB (capturas de 2026-12-1
   });
 });
 
+describe("lista de não autorizadas no formato real (show discovery <frame>/<slot>)", () => {
+  const head = "No  OnuType        PhyId        PhyPwd     LogicId                  LogicPwd     Why Vendor RealType             SoftWareVersion  HardWareVersion";
+  const rule = "--- -------------- ------------ ---------- ------------------------ ------------ --- ------ -------------------- ---------------- ----------------";
+  const row = (n: number, phy: string, pwd = "segredo123") => `${String(n).padEnd(3)} 5506-01-A1     ${phy.padEnd(12)} ${pwd.padEnd(10)} admin                    admin        1   ITBS   R1v2                 1.3-240719       ONUR1_v2.0`;
+  const section = (pon: number, item: number, rows: string[]) => [`----- ONU Unauth Table, SLOT = 1, PON = ${pon}, ITEM = ${item} -----`, head, rule, ...rows, ""].join("\n");
+  const OK = "Command executes success.";
+  const at = (pon: number) => ({ frame: 1, slot: 1, pon });
+
+  it("devolve só as ONUs da PON consultada, sem senha", () => {
+    const out = `${section(1, 1, [row(1, "SYNTab00cd01")])}${section(4, 2, [row(1, "SYNT00000B02"), row(2, "SYNT00000B03", "")])}${OK}`;
+    expect(parseDiscovery(out, at(1), false)).toEqual([{ phyId: "SYNTAB00CD01", phyIdRaw: "SYNTab00cd01", model: "5506-01-A1" }]);
+    expect(parseDiscovery(out, at(4), false).map((d) => d.phyId)).toEqual(["SYNT00000B02", "SYNT00000B03"]);
+    expect(JSON.stringify(parseDiscovery(out, at(1), false))).not.toContain("segredo");
+  });
+
+  it("PON sem seção em resposta confirmada pela OLT não tem ONU pendente", () => {
+    expect(parseDiscovery(`${section(1, 1, [row(1, "SYNT00000B01")])}${OK}`, at(2), false)).toEqual([]);
+    expect(parseDiscovery(OK, at(2), false)).toEqual([]);
+  });
+
+  it("resposta incompleta, de outro slot ou com contagem divergente é erro, nunca lista vazia", () => {
+    const one = section(1, 1, [row(1, "SYNT00000B01")]);
+    expect(() => parseDiscovery(one, at(1), false)).toThrow(/incompleta/);
+    expect(() => parseDiscovery(`${section(1, 2, [row(1, "SYNT00000B01")])}${OK}`, at(1), false)).toThrow(/incompleta/);
+    expect(() => parseDiscovery(`${section(1, 2, [row(1, "SYNT00000B01")])}${OK}`, at(5), false)).toThrow(ParseError);
+    expect(() => parseDiscovery(`${one.replace("SLOT = 1", "SLOT = 2")}${OK}`, at(1), false)).toThrow(/slot 2/);
+    expect(() => parseDiscovery(`${one}${one}${OK}`, at(1), false)).toThrow(/repetida/);
+    expect(() => parseDiscovery(`No unauth onu.\n${OK}`, at(1), false)).toThrow(ParseError);
+    expect(() => parseDiscovery("----- ONU Unauth Table, SLOT = 1, PON = 1, ITEM = 1 -----", at(1), false)).toThrow(ParseError);
+  });
+
+  it("erro de formato não repete a linha, que traz senhas", () => {
+    const bad = `${section(1, 1, [`${row(1, "SYNT00000B01")} sobra`])}${OK}`;
+    let message = "";
+    try {
+      parseDiscovery(bad, at(1), false);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/fora do formato/);
+    expect(message).not.toContain("segredo123");
+  });
+
+  it("formato genérico sem slot/PON só vale quando o comando foi enviado por PON", () => {
+    expect(parseDiscovery("Phy-ID  Type\nSYNT00000B01 ONU-B1", at(3))).toHaveLength(1);
+    expect(() => parseDiscovery("Phy-ID  Type\nSYNT00000B01 ONU-B1", at(3), false)).toThrow(ParseError);
+  });
+
+  it("o comando por slot é enviado uma vez por sessão para todas as PONs", async () => {
+    const sent: string[] = [];
+    const cli = { exec: async (c: string) => (sent.push(c), `${section(2, 1, [row(1, "SYNT00000B09")])}${OK}`), close: () => undefined };
+    const driver = new An6001Driver(cli, { frame: 1, slot: 1, ponContext: "interface pon {frame}/{slot}/{pon}", discovery: "show discovery {frame}/{slot}" });
+    expect(await driver.discoveries(1)).toEqual([]);
+    expect((await driver.discoveries(2)).map((d) => d.phyId)).toEqual(["SYNT00000B09"]);
+    expect(sent).toEqual(["show discovery 1/1"]);
+  });
+});
+
 /**
  * Ponto de entrada para capturas reais: todo arquivo em fixtures/real é interpretado
  * pelo parser do seu prefixo e comparado com <nome>.expected.json quando existir.
@@ -152,6 +210,7 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
       return parseWhitelist(t, { frame: 1, slot: Number(m[1]), pon: Number(m[2]) });
     },
   ],
+  [/^show-discovery\.(\d+)/, (t, f) => parseDiscovery(t, { frame: 1, slot: Number((/\.(\d+)/.exec(f) as RegExpExecArray)[1]), pon: 1 }, false)],
   [/^show-onu-optical-info/, (t) => parseOpticalInfo(t)],
 ];
 const realFiles = existsSync(dir("real")) ? readdirSync(dir("real")).filter((f) => f.endsWith(".txt")) : [];

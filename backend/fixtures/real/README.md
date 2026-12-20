@@ -10,6 +10,7 @@ Convenção, lida automaticamente por `test/parsers.test.ts`:
 | `show-version*.txt` | `parseVersion` |
 | `show-card-info*.txt` | `parseCardInfo` |
 | `show-whitelist-phy-id.<slot>-<pon>*.txt` | `parseWhitelist` |
+| `show-discovery.<slot>*.txt` | `parseDiscovery` (PON 1) |
 | `show-onu-optical-info*.txt` | `parseOpticalInfo` |
 
 Para cada `nome.txt`, um `nome.expected.json` opcional traz o resultado esperado, conferido

@@ -6,9 +6,9 @@ import { renderCommands } from "./templates.js";
  * Driver da Intelbras/FiberHome AN6001-G16 (firmware informado RP1300-IB).
  *
  * Os comandos vêm do guia CLI da AN6001-G16. show version, show card info e a whitelist
- * vazia seguem as capturas reais de 2026-12-19 (fixtures/real); as linhas de ONU da
- * whitelist e a óptica ainda são modeladas a partir do guia e precisam de captura real
- * antes de a capacidade correspondente ser ligada.
+ * e a lista de não autorizadas seguem as capturas reais de 2026-12-19/20 (fixtures/real);
+ * a óptica ainda é modelada a partir do guia e precisa de captura real antes de a
+ * capacidade correspondente ser ligada.
  * Resposta fora do formato esperado é sempre erro de interpretação.
  */
 
@@ -237,27 +237,85 @@ export interface DiscoveryEntry {
   phyIdRaw?: string;
 }
 
+const UNAUTH_TITLE = /^-{3,}\s*ONU Unauth Table,\s*SLOT\s*=\s*(\d+),\s*PON\s*=\s*(\d+),\s*ITEM\s*=\s*(\d+)\s*-{3,}$/i;
+const EXEC_OK = /^command executes success\.?$/i;
+/** A lista de não autorizadas traz senhas da ONU: nunca são devolvidas nem citadas em erros. */
+const UNAUTH_TABLE: TableOptions = { allowEmpty: /^(phy-?_?pwd|logic-?_?id|logic-?_?pwd)$/, hideRows: true };
+
 /**
- * Lista de ONUs não autorizadas de uma PON (comando definido na configuração, a homologar).
- * Exige as colunas de PHY-ID e de tipo; quando a resposta traz slot/PON, eles têm de bater.
+ * Formato real do RP1300-IB para "show discovery <frame>/<slot>" (captura de 2026-12-20): uma
+ * seção por PON com ONU pendente, aberta por "----- ONU Unauth Table, SLOT = s, PON = p,
+ * ITEM = n -----", e a confirmação "Command executes success." no fim. Devolve as linhas da
+ * PON consultada, ou null quando a resposta não é desse formato.
  */
-export function parseDiscovery(output: string, expected: PonAddress): DiscoveryEntry[] {
+function unauthSections(output: string, expected: PonAddress, what: string): Table[] | null {
+  const lines = output.split("\n").map((l) => l.replace(/\r/g, "").trimEnd());
+  const filled = lines.filter((l) => l.trim() !== "");
+  if (!filled.some((l) => UNAUTH_TITLE.test(l.trim()) || EXEC_OK.test(l.trim()))) return null;
+  if (!EXEC_OK.test((filled[filled.length - 1] as string).trim())) throw new ParseError(`${what}: confirmação "Command executes success." ausente; resposta incompleta.`);
+  const sections: { pon: number; item: number; body: string[] }[] = [];
+  let current: (typeof sections)[number] | null = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line === "") continue;
+    if (EXEC_OK.test(line)) {
+      current = null;
+      continue;
+    }
+    const title = UNAUTH_TITLE.exec(line);
+    if (title) {
+      const slot = Number(title[1]);
+      const pon = Number(title[2]);
+      if (slot !== expected.slot) throw new ParseError(`${what}: a resposta é do slot ${slot}, mas a consulta foi para o slot ${expected.slot}.`);
+      if (pon < 1 || pon > 16) throw new ParseError(`${what}: PON ${pon} fora do intervalo 1–16.`);
+      if (sections.some((s) => s.pon === pon)) throw new ParseError(`${what}: PON ${pon} repetida na resposta.`);
+      current = { pon, item: Number(title[3]), body: [] };
+      sections.push(current);
+      continue;
+    }
+    if (!current) throw new ParseError(`${what}: linha inesperada fora da tabela.`);
+    current.body.push(raw);
+  }
+  const tables: Table[] = [];
+  for (const s of sections) {
+    if (s.body.length === 0 && s.item === 0) continue;
+    const t = parseTable(s.body.join("\n"), what, (c) => c.some((h) => /^phy-?_?id$/.test(h)) && c.some((h) => /^onu-?_?type$/.test(h)), UNAUTH_TABLE);
+    if (t.rows.length !== s.item) throw new ParseError(`${what}: a PON ${s.pon} declara ${s.item} item(ns), mas ${t.rows.length} linha(s) foram lidas; resposta incompleta.`);
+    if (s.pon === expected.pon) tables.push(t);
+  }
+  return tables;
+}
+
+/**
+ * Lista de ONUs não autorizadas de uma PON (comando definido na configuração).
+ * No RP1300-IB o comando cobre o slot inteiro e a resposta diz de qual PON é cada seção;
+ * uma PON sem seção, em resposta confirmada pela OLT, não tem ONU pendente.
+ * No formato genérico (cabeçalho com PHY-ID e tipo) a resposta só vale para a PON quando o
+ * comando foi enviado por PON (`perPon`) ou quando traz as colunas slot/PON.
+ */
+export function parseDiscovery(output: string, expected: PonAddress, perPon = true): DiscoveryEntry[] {
   const what = "descobertas";
-  const t = parseTable(output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^(type|model)$/.test(h)));
-  const iPhy = col(t.header, /^phy-?_?id$|^sn$/, what);
-  const iType = col(t.header, /^(type|model)$/, what);
-  const iSlot = t.header.findIndex((h) => /^slot$/.test(h));
-  const iPon = t.header.findIndex((h) => /^pon$/.test(h));
+  const real = unauthSections(output, expected, what);
+  const tables = real ?? [parseTable(output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^(type|model)$/.test(h)))];
   const seen = new Set<string>();
-  return t.rows.map((r) => {
-    const raw = r[iPhy] as string;
-    const phyId = raw.toUpperCase();
-    if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado: "${phyId}".`);
-    if ((iSlot >= 0 && Number(r[iSlot]) !== expected.slot) || (iPon >= 0 && Number(r[iPon]) !== expected.pon)) throw new ParseError(`${what}: a resposta não é da PON ${expected.slot}/${expected.pon} consultada.`);
-    if (seen.has(phyId)) throw new ParseError(`${what}: PHY-ID ${phyId} repetido na resposta.`);
-    seen.add(phyId);
-    return { phyId, model: r[iType] as string, ...(raw !== phyId ? { phyIdRaw: raw } : {}) };
-  });
+  const found: DiscoveryEntry[] = [];
+  for (const t of tables) {
+    const iPhy = col(t.header, /^phy-?_?id$|^sn$/, what);
+    const iType = col(t.header, /^(onu-?_?)?(type|model)$/, what);
+    const iSlot = t.header.findIndex((h) => /^slot$/.test(h));
+    const iPon = t.header.findIndex((h) => /^pon$/.test(h));
+    if (!real && !perPon && (iSlot < 0 || iPon < 0)) throw new ParseError(`${what}: a resposta não diz de qual PON é cada ONU e o comando não foi enviado por PON.`);
+    for (const r of t.rows) {
+      const raw = r[iPhy] as string;
+      const phyId = raw.toUpperCase();
+      if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado${real ? "" : `: "${phyId}"`}.`);
+      if ((iSlot >= 0 && Number(r[iSlot]) !== expected.slot) || (iPon >= 0 && Number(r[iPon]) !== expected.pon)) throw new ParseError(`${what}: a resposta não é da PON ${expected.slot}/${expected.pon} consultada.`);
+      if (seen.has(phyId)) throw new ParseError(`${what}: PHY-ID ${phyId} repetido na resposta.`);
+      seen.add(phyId);
+      found.push({ phyId, model: r[iType] as string, ...(raw !== phyId ? { phyIdRaw: raw } : {}) });
+    }
+  }
+  return found;
 }
 
 /**
@@ -353,12 +411,22 @@ export class An6001Driver {
     return parseWhitelist(await this.cli.exec(commands.whitelist(a)), a);
   }
 
+  /** Respostas já lidas nesta sessão: o comando por slot serve às 16 PONs com um único envio. */
+  private discoveryOutputs = new Map<string, string>();
+
   async discoveries(pon: number): Promise<DiscoveryEntry[]> {
-    if (!this.settings.discovery) throw new ValidationError("Leitura de descobertas não configurada.");
+    const template = this.settings.discovery;
+    if (!template) throw new ValidationError("Leitura de descobertas não configurada.");
     const a = this.address(pon);
-    let out = "";
-    for (const cmd of renderCommands(this.settings.discovery, a)) out += `${await this.cli.exec(cmd)}\n`;
-    return parseDiscovery(out, a);
+    const cmds = renderCommands(template, a);
+    const key = cmds.join("\n");
+    let out = this.discoveryOutputs.get(key);
+    if (out === undefined) {
+      out = "";
+      for (const cmd of cmds) out += `${await this.cli.exec(cmd)}\n`;
+      this.discoveryOutputs.set(key, out);
+    }
+    return parseDiscovery(out, a, template.includes("{pon}"));
   }
 
   async opticalInfo(pon: number, onuId: number): Promise<OpticalInfo> {
