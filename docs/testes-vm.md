@@ -84,12 +84,24 @@ somente leitura restrita ao IP da VM.
 - `show version`, `show card info` e `show whitelist phy-id` de PON **vazia** estão em
   `backend/fixtures/real/` e são interpretados pelo driver (firmware pela coluna `SOFEVER`,
   placas presentes pela coluna `EXIST`, PON vazia pelo rodapé `slot <s> pon <p> item 0`).
-- **Ainda sem captura real:** linha de ONU cadastrada na whitelist e `show onu optical-info`.
-  Quando houver a primeira ONU, rode `probe.js <pon> <onu-id>` de novo. Se a linha real não
-  tiver uma coluna por título do cabeçalho, o driver recusa a resposta (a PON fica com o
-  último inventário válido, nunca vazia) e o interpretador precisa ser ajustado.
-- A whitelist tem a coluna `Phy-Pwd`. O driver não a guarda, mas a captura em
-  `fixtures/real` pode trazê-la: apague essa coluna antes de enviar o arquivo a alguém.
+- **Ainda sem captura real:** `show onu optical-info` e uma ONU cadastrada **com** senha
+  (`Phy-Pwd` preenchida).
+- A whitelist tem a coluna `Phy-Pwd`. O driver não a guarda nem a repete em mensagens de
+  erro, mas a captura em `fixtures/real` pode trazê-la: apague essa coluna antes de enviar
+  o arquivo a alguém.
+
+### Resultado da captura de 2026-12-20 (primeira ONU, PON 1)
+
+- A ONU 1 (tipo `5506-01-A1`) foi cadastrada sem senha: a coluna `Phy-Pwd` vem em branco e a
+  linha tem um campo a menos que o cabeçalho. O driver corta a linha pela régua de traços
+  abaixo do cabeçalho; só a `Phy-Pwd` pode ficar em branco. Outra coluna vazia, ou texto fora
+  das colunas, continua sendo erro de interpretação.
+- A captura `show-whitelist-phy-id.1-1.2026-12-20.txt` versionada foi transcrita do print do
+  arquivo anonimizado; a conferência que vale é o `probe.js 1` na VM.
+- Em uma sessão manual a OLT devolveu só a faixa de título (`----- Physical Address
+  Whitelist -----`), sem tabela nem rodapé. O driver trata isso como resposta incompleta: a
+  PON fica com o último inventário válido. Se voltar a acontecer com `CAP_INVENTORY=true`,
+  anote o horário e o que estava sendo feito na OLT.
 
 | # | Teste (depois de `CAP_INVENTORY=true`) | Esperado |
 |---|---|---|

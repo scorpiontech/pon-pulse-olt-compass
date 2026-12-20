@@ -92,31 +92,78 @@ interface Table {
   rows: string[][];
 }
 
+export interface TableOptions {
+  /** Colunas (nome em minúsculas) que podem vir em branco; só valem quando há régua de traços. */
+  allowEmpty?: RegExp;
+  /** Não repetir o conteúdo da linha nas mensagens de erro (tabelas com segredo). */
+  hideRows?: boolean;
+}
+
+/** Régua de traços logo abaixo do cabeçalho, um grupo por coluna: dá a posição de cada coluna. */
+function rulerSpans(line: string, columns: number): [number, number][] | null {
+  if (!/^\s*-+(?:\s+-+)+\s*$/.test(line)) return null;
+  const spans: [number, number][] = [];
+  for (const m of line.matchAll(/-+/g)) spans.push([m.index, m.index + m[0].length]);
+  return spans.length === columns ? spans : null;
+}
+
+/** Corta a linha pelas posições da régua; texto fora das colunas invalida o corte. */
+function sliceByRuler(line: string, spans: [number, number][]): string[] | null {
+  const cells: string[] = [];
+  let pos = 0;
+  for (const [start, end] of spans) {
+    if (line.slice(pos, start).trim() !== "") return null;
+    cells.push(line.slice(start, end).trim());
+    pos = end;
+  }
+  return line.slice(pos).trim() === "" ? cells : null;
+}
+
 /**
  * Tabela com cabeçalho e colunas separadas por espaços. Qualquer linha de dados com
  * número de colunas diferente do cabeçalho invalida a resposta inteira. Antes do cabeçalho
  * só é aceita uma faixa de título entre traços (ex.: "----- Physical Address Whitelist -----").
+ * Quando a linha abaixo do cabeçalho é uma régua com um grupo de traços por coluna, uma linha
+ * com colunas a menos é cortada pela posição da régua; célula em branco só é aceita nas
+ * colunas de `allowEmpty` (ex.: Phy-Pwd vazia no RP1300-IB).
  */
-export function parseTable(output: string, what: string, isHeader: (cols: string[]) => boolean): Table {
-  const lines = output.split("\n").map((l) => l.trim());
+export function parseTable(output: string, what: string, isHeader: (cols: string[]) => boolean, options: TableOptions = {}): Table {
+  const lines = output.split("\n").map((l) => l.replace(/\r/g, "").trimEnd());
   let header: string[] | null = null;
+  let spans: [number, number][] | null = null;
+  let afterHeader = false;
   const rows: string[][] = [];
   let declaredTotal: number | null = null;
-  for (const line of lines) {
-    if (line === "" || SEPARATOR.test(line)) continue;
+  const quote = (line: string) => (options.hideRows ? "" : `: "${line.slice(0, 60)}"`);
+  for (const raw of lines) {
+    const line = raw.trim();
+    const first = afterHeader;
+    afterHeader = false;
+    if (line === "") continue;
+    if (SEPARATOR.test(line)) {
+      if (first && header) spans = rulerSpans(raw, header.length);
+      continue;
+    }
     if (!header && /^-{3,}\s*[A-Za-z][\w ./-]*?\s*-{3,}$/.test(line)) continue;
     const total = /^total\b[^0-9]*(\d+)\s*$/i.exec(line);
     if (total) {
       declaredTotal = Number(total[1]);
       continue;
     }
-    const cols = line.split(/\s{1,}|\s*\|\s*/).filter(Boolean);
+    let cols = line.split(/\s{1,}|\s*\|\s*/).filter(Boolean);
     if (!header) {
       if (!isHeader(cols.map((c) => c.toLowerCase()))) throw new ParseError(`${what}: linha inesperada antes do cabeçalho: "${line.slice(0, 60)}".`);
       header = cols.map((c) => c.toLowerCase());
+      afterHeader = true;
       continue;
     }
-    if (cols.length !== header.length) throw new ParseError(`${what}: linha fora do formato da tabela: "${line.slice(0, 60)}".`);
+    if (cols.length !== header.length) {
+      const h = header;
+      const cells = spans && cols.length < h.length ? sliceByRuler(raw, spans) : null;
+      if (!cells || cells.some((c, i) => c === "" && !options.allowEmpty?.test(h[i] as string)) || cells.some((c) => /\s/.test(c)))
+        throw new ParseError(`${what}: linha fora do formato da tabela${quote(line)}.`);
+      cols = cells;
+    }
     rows.push(cols);
   }
   if (!header) throw new ParseError(`${what}: cabeçalho da tabela não encontrado.`);
@@ -138,11 +185,14 @@ export interface WhitelistEntry {
   phyId: string;
 }
 
+/** A whitelist traz a senha da ONU: Phy-Pwd pode vir em branco e a linha nunca é citada em erros. */
+const PWD_TABLE: TableOptions = { allowEmpty: /^phy-?_?pwd$/, hideRows: true };
+
 /**
  * show whitelist phy-id <frame>/<slot>/<pon>: cadastro físico da PON. Tabela vazia é zero verificado.
  * No formato real a resposta termina com "slot <s> pon <p> item <n>": o rodapé é obrigatório
  * e tem de bater com a PON consultada e com o número de linhas lidas. A coluna Phy-Pwd
- * nunca é devolvida.
+ * nunca é devolvida; ela vem em branco quando a ONU foi cadastrada sem senha.
  */
 export function parseWhitelist(output: string, expected: PonAddress): WhitelistEntry[] {
   const what = "show whitelist phy-id";
@@ -150,7 +200,7 @@ export function parseWhitelist(output: string, expected: PonAddress): WhitelistE
   let last = lines.length - 1;
   while (last >= 0 && (lines[last] as string).trim() === "") last -= 1;
   const footer = last >= 0 ? /^slot\s+(\d+)\s+pon\s+(\d+)\s+item\s+(\d+)$/i.exec((lines[last] as string).trim()) : null;
-  const t = parseTable(footer ? lines.slice(0, last).join("\n") : output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^onu-?_?(id)?$/.test(h)));
+  const t = parseTable(footer ? lines.slice(0, last).join("\n") : output, what, (c) => c.some((h) => /^phy-?_?id$|^sn$/.test(h)) && c.some((h) => /^onu-?_?(id)?$/.test(h)), PWD_TABLE);
   if (footer) {
     if (Number(footer[1]) !== expected.slot || Number(footer[2]) !== expected.pon) throw new ParseError(`${what}: a resposta traz ${footer[1]}/${footer[2]}, mas a consulta foi para ${expected.slot}/${expected.pon}.`);
     if (Number(footer[3]) !== t.rows.length) throw new ParseError(`${what}: total declarado (${footer[3]}) difere das linhas lidas (${t.rows.length}); resposta incompleta.`);
@@ -168,7 +218,7 @@ export function parseWhitelist(output: string, expected: PonAddress): WhitelistE
     const pon = Number(r[iPon]);
     const onuId = Number(r[iOnu]);
     const phyId = (r[iPhy] as string).toUpperCase();
-    if (![slot, pon, onuId].every(Number.isInteger) || onuId < 1 || onuId > 128) throw new ParseError(`${what}: endereço inválido na linha "${r.join(" ")}".`);
+    if (![slot, pon, onuId].every(Number.isInteger) || onuId < 1 || onuId > 128) throw new ParseError(`${what}: endereço inválido na linha "${r[iSlot]} ${r[iPon]} ${r[iOnu]}".`);
     if (slot !== expected.slot || pon !== expected.pon) throw new ParseError(`${what}: a resposta traz ${slot}/${pon}, mas a consulta foi para ${expected.slot}/${expected.pon}.`);
     if (!/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: PHY-ID fora do formato esperado: "${phyId}".`);
     if (seen.has(onuId)) throw new ParseError(`${what}: ONU-ID ${onuId} repetido na resposta.`);

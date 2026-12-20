@@ -1,0 +1,6 @@
+ ----- Physical Address Whitelist ----- 
+Slot  Pon   Onu   Onu-Type       Phy-ID       Phy-Pwd    Used 
+----- ----- ----- -------------- ------------ ---------- ----
+1     1     1     5506-01-A1     ANONE139C6A6            Y    
+-------------------------- 
+slot 1  pon 1 item 1

@@ -113,8 +113,28 @@ describe("driver AN6001-G16 — formato real do RP1300-IB (capturas de 2026-12-1
     const rows = "1     1     4     ONU-B1         SYNT00000B04 pwd-teste  yes\n--------------------------\nslot 1  pon 1 item 1";
     const text = real("show-whitelist-phy-id.1-1.2026-12-19.txt").replace(/-{26}\nslot 1\s+pon 1 item 0\s*$/, rows);
     expect(parseWhitelist(text, PON1)).toEqual([{ slot: 1, pon: 1, onuId: 4, model: "ONU-B1", phyId: "SYNT00000B04" }]);
-    // Linha com coluna a menos (ex.: Phy-Pwd em branco) ainda não tem captura real: é erro.
-    expect(() => parseWhitelist(text.replace(" pwd-teste ", "           "), PON1)).toThrow(ParseError);
+  });
+
+  it("whitelist real com ONU sem senha: Phy-Pwd em branco é lida pela posição das colunas", () => {
+    const text = real("show-whitelist-phy-id.1-1.2026-12-20.txt");
+    expect(parseWhitelist(text, PON1)).toEqual([{ slot: 1, pon: 1, onuId: 1, model: "5506-01-A1", phyId: "ANONE139C6A6" }]);
+    // Só a Phy-Pwd pode faltar: outra coluna em branco, ou texto fora das colunas, é erro.
+    expect(() => parseWhitelist(text.replace("5506-01-A1", "          "), PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist(text.replace("ANONE139C6A6            Y", "            ANONE139C6A6Y"), PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist(text.replace("            Y    ", "                 "), PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist(text.replace("item 1", "item 2"), PON1)).toThrow(/incompleta/);
+  });
+
+  it("whitelist: erro de formato não repete a linha, que pode trazer a senha da ONU", () => {
+    const text = real("show-whitelist-phy-id.1-1.2026-12-20.txt").replace("ANONE139C6A6            Y", "ANONE139C6A6 segredo123 x Y");
+    let message = "";
+    try {
+      parseWhitelist(text, PON1);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/fora do formato/);
+    expect(message).not.toContain("segredo123");
   });
 });
 
