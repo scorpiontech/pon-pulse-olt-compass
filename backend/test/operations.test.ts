@@ -618,11 +618,12 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
       expect(await run(first)).toBe("succeeded");
       expect(olt.sent.filter((c) => c === "save")).toHaveLength(1);
       // Duas respostas vazias seguidas: nada é presumido e a gravação não é enviada.
+      olt = new FakeOlt();
       olt.blankAfterRemoval = 2;
       const second = await queue("SYNT00000F22", 22);
       expect(await run(second)).toBe("needs_review");
       expect((await stepsOf(second)).find((s) => s.key === "verify_removed")).toMatchObject({ status: "indeterminate", detail: expect.stringMatching(/resposta vazia/) });
-      expect(olt.sent.filter((c) => c === "save")).toHaveLength(1);
+      expect(olt.sent).not.toContain("save");
     });
 
     it("ONU cadastrada fora do painel (sem perfil): a remoção confere a whitelist e não inventa conferência de serviço", async () => {
