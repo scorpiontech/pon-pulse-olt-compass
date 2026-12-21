@@ -36,3 +36,8 @@
 - [x] Aceitar `OST = dn` (forma real do RP1300-IB) como Offline; valor desconhecido continua sendo falha de leitura.
 - [x] Fixture real de 2026-12-21 e teste do interpretador.
 - [ ] Conferir na VM: ONU de bancada desligada aparece Offline sem aviso; religada volta a Online.
+
+## Prévia em painel aberto por HTTP (0.4.7)
+- [x] Gerar a chave de idempotência sem `crypto.randomUUID` (indisponível fora de HTTPS), para a prévia abrir a confirmação.
+- [x] Pacote 0.4.7 gerado e conferido (23 testes do painel, 142 da API/worker) e roteiro de atualização da VM.
+- [ ] Conferir na VM: "Gerar prévia" abre a etapa de confirmação do desprovisionamento.

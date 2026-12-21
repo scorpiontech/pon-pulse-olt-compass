@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Field, Panel, Pill, QueryState } from "@/components/olt/ui";
 import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
+import { newIdempotencyKey } from "@/lib/olt/idempotency";
 import { q } from "@/lib/olt/queries";
 import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, SERVICE_TYPE_LABEL } from "@/lib/olt/types";
 import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
@@ -132,7 +133,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
 
   const preview = useMutation({
     mutationFn: (req: OperationPreviewRequest) => getApi().previewOperation(req),
-    onSuccess: (p) => setDraft({ preview: p, key: crypto.randomUUID() }),
+    onSuccess: (p) => setDraft({ preview: p, key: newIdempotencyKey() }),
     onError: (e) => toast.error(e.message),
   });
   const create = useMutation({

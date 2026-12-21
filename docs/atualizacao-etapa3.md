@@ -101,3 +101,11 @@ não se consulta autorização quando ela não tem ONUs. O sucesso seguinte limp
 Confira a ONU de bancada no painel e compare com `show authorization 1/1/1` na OLT.
 Para testar Offline, desconecte somente a ONU de bancada e confirme `OST=dn` na CLI;
 reconecte para confirmar Online. Isso verifica enlace óptico, não sessão PPPoE.
+
+## Prévia com o painel aberto por HTTP (0.4.7)
+
+Com o painel aberto por HTTP no endereço da VM (sem HTTPS), "Gerar prévia" falhava com
+`crypto.randomUUID is not a function` e a etapa de confirmação não aparecia: o navegador
+só oferece essa função em HTTPS ou localhost. A chave de idempotência passou a ser gerada
+com `crypto.getRandomValues`, disponível nos dois casos. Só o painel mudou; não há migração
+nem alteração no `worker.env`. Depois de atualizar, recarregue o painel com Ctrl+F5.

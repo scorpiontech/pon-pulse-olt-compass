@@ -3,6 +3,7 @@ import { countsOf, createDemoApi } from "@/lib/olt/demo/adapter";
 import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
+import { newIdempotencyKey } from "@/lib/olt/idempotency";
 import { onuLabelProblem, customerAccessProblem } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
@@ -198,5 +199,21 @@ describe("operações", () => {
     const onu = (await api.getOnus({ status: "online" })).items[0]!;
     const p = await api.previewOperation({ kind: "deprovision", onuId: onu.id });
     await expect(api.createOperation({ previewToken: p.previewToken, confirmSerial: "ERRADO" }, "k3")).rejects.toMatchObject({ code: "serial_mismatch" });
+  });
+});
+
+describe("chave de idempotência", () => {
+  it("é gerada sem crypto.randomUUID (painel aberto por HTTP) no formato aceito pela API", () => {
+    const original = crypto.randomUUID;
+    Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
+    try {
+      const a = newIdempotencyKey();
+      const b = newIdempotencyKey();
+      expect(a).toMatch(/^[\w-]{8,128}$/);
+      expect(a).toHaveLength(32);
+      expect(a).not.toBe(b);
+    } finally {
+      Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
+    }
   });
 });
