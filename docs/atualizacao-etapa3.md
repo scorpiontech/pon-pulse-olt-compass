@@ -118,3 +118,11 @@ sem enviar o `save`. A causa na OLT não foi capturada. Como leitura não altera
 não pôde ser interpretada passa a ser repetida uma vez, em sessão Telnet nova; se continuar ilegível,
 o resultado segue sendo "Requer revisão". A mensagem agora distingue "a OLT devolveu uma resposta
 vazia" de "cabeçalho da tabela não encontrado".
+
+## Resposta da OLT na mensagem de leitura ilegível (0.4.9)
+
+Depois do primeiro desprovisionamento na OLT real, a conferência e, em seguida, a coleta de
+inventário das 16 PONs passaram a falhar com "cabeçalho da tabela não encontrado", sem que a
+tela mostrasse o que a OLT devolveu. A mensagem agora traz a primeira linha da resposta
+(`a OLT respondeu "..."`), para que a causa apareça no alarme e na operação. Nenhum comando
+enviado à OLT mudou.

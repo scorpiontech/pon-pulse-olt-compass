@@ -167,7 +167,14 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
     rows.push(cols);
   }
   // Diferencia "a OLT não devolveu nada" de "devolveu algo sem cabeçalho": ajuda a achar a causa.
-  if (!header) throw new ParseError(lines.every((l) => l.trim() === "") ? `${what}: a OLT devolveu uma resposta vazia.` : `${what}: cabeçalho da tabela não encontrado.`);
+  // A mensagem leva o começo da resposta: é o único jeito de ver, pela tela, o que a OLT devolveu.
+  if (!header) {
+    const first = lines.find((l) => l.trim() !== "");
+    if (first === undefined) throw new ParseError(`${what}: a OLT devolveu uma resposta vazia.`);
+    // Em tabela com senha, uma linha de dados (começa por número) nunca é citada.
+    const shown = options.hideRows && /^\s*\d/.test(first) ? "" : `; a OLT respondeu: "${first.trim().slice(0, 80)}"`;
+    throw new ParseError(`${what}: cabeçalho da tabela não encontrado${shown}.`);
+  }
   if (declaredTotal !== null && declaredTotal !== rows.length) throw new ParseError(`${what}: total declarado (${declaredTotal}) difere das linhas lidas (${rows.length}); resposta incompleta.`);
   return { header, rows };
 }

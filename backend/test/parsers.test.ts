@@ -33,6 +33,10 @@ describe("driver AN6001-G16 — respostas sintéticas", () => {
     expect(() => parseWhitelist(synthetic("show-whitelist-phy-id-truncated.txt"), PON3)).toThrow(ParseError);
     expect(() => parseWhitelist("", PON3)).toThrow(ParseError);
     expect(() => parseWhitelist("Command executed.", PON3)).toThrow(ParseError);
+    // A mensagem cita o que a OLT devolveu, mas nunca uma linha de dados (pode trazer senha).
+    expect(() => parseWhitelist("Command executed.", PON3)).toThrow(/a OLT respondeu: "Command executed\."/);
+    expect(() => parseWhitelist("", PON3)).toThrow(/resposta vazia/);
+    expect(() => parseWhitelist("1 3 1 SYNT00000001 segredo", PON3)).toThrow(/cabeçalho da tabela não encontrado\.$/);
     const full = synthetic("show-whitelist-phy-id.txt");
     expect(() => parseWhitelist(full.replace("Total: 3", "Total: 5"), PON3)).toThrow(/incompleta/);
     expect(() => parseWhitelist(full, { frame: 1, slot: 1, pon: 4 })).toThrow(ParseError);

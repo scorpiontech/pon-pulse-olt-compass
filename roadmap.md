@@ -47,3 +47,8 @@
 - [x] Leitura de conferência repetida uma vez em sessão nova; mensagem distingue resposta vazia.
 - [x] Pacote 0.4.8 gerado e conferido (23 testes do painel, 143 da API/worker) e roteiro de atualização da VM.
 - [ ] Conferir na VM com a OLT real: repetir o desprovisionamento e, se voltar "Requer revisão", capturar a mensagem exata.
+
+## Diagnóstico da leitura ilegível (0.4.9)
+
+- [x] Mensagem "cabeçalho da tabela não encontrado" mostra a primeira linha devolvida pela OLT.
+- [ ] Descobrir, com a mensagem nova ou com o `probe.js`, por que as 16 PONs deixaram de ser lidas depois do desprovisionamento (alarme "Coleta sem resposta").
