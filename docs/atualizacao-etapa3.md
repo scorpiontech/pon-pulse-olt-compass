@@ -109,3 +109,12 @@ Com o painel aberto por HTTP no endereço da VM (sem HTTPS), "Gerar prévia" fal
 só oferece essa função em HTTPS ou localhost. A chave de idempotência passou a ser gerada
 com `crypto.getRandomValues`, disponível nos dois casos. Só o painel mudou; não há migração
 nem alteração no `worker.env`. Depois de atualizar, recarregue o painel com Ctrl+F5.
+
+## Leitura ilegível depois de uma escrita (0.4.8)
+
+No primeiro desprovisionamento real, a remoção foi aceita pela OLT, mas a leitura de conferência
+(`show whitelist phy-id`) voltou sem o cabeçalho da tabela e a operação terminou em "Requer revisão",
+sem enviar o `save`. A causa na OLT não foi capturada. Como leitura não altera a OLT, uma resposta que
+não pôde ser interpretada passa a ser repetida uma vez, em sessão Telnet nova; se continuar ilegível,
+o resultado segue sendo "Requer revisão". A mensagem agora distingue "a OLT devolveu uma resposta
+vazia" de "cabeçalho da tabela não encontrado".

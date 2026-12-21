@@ -64,6 +64,9 @@ class FakeOlt implements CommandRunner {
   sent: string[] = [];
   /** Falha única por prefixo de comando: recusa, queda antes do efeito ou queda depois do efeito. */
   faults = new Map<string, "refuse" | "drop_before" | "drop_after" | "unreadable">();
+  /** Quantas leituras da whitelist voltam vazias depois de uma remoção (resposta ilegível, não lista vazia). */
+  blankAfterRemoval = 0;
+  private removed = false;
 
   close() {}
   async exec(command: string): Promise<string> {
@@ -82,6 +85,10 @@ class FakeOlt implements CommandRunner {
     let m: RegExpExecArray | null;
     if (c === "show version") return this.versionText ?? `Product Name     : AN6001-G16\nSoftware Version : ${this.firmware}`;
     if (/^show whitelist phy-id 1\/1\/3$/.test(c)) {
+      if (this.removed && this.blankAfterRemoval > 0) {
+        this.blankAfterRemoval -= 1;
+        return "";
+      }
       const rows = [...this.whitelist.entries()].sort((a, b) => a[0] - b[0]).map(([id, e]) => `1     3    ${id}    ${e.model}   ${e.serial}`);
       return ["Slot  Pon  Onu  Type     Phy-ID", "----  ---  ---  -------  ------------", ...rows, `Total: ${rows.length}`].join("\n");
     }
@@ -117,6 +124,7 @@ class FakeOlt implements CommandRunner {
     }
     if ((m = /^no whitelist phy-id (\S+) pon 3 onuid (\d+)$/.exec(c))) {
       this.whitelist.delete(Number(m[2]));
+      this.removed = true;
       this.saved = false;
       return "";
     }
@@ -595,6 +603,26 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
       const kept = (await t.db.query("select removed_at is not null as removed, (select count(*)::int from onu_address_history where onu_id = o.id) as hist, (select count(*)::int from onu_events where onu_id = o.id and kind = 'operation') as ev from onus o where id = $1", [onuDb])).rows[0];
       expect(kept).toEqual({ removed: true, hist: 1, ev: 1 });
       expect((await app.inject({ method: "GET", url: `/api/v1/operations/${op.id}`, headers: { cookie: viewer.cookie } })).json().recovery.profile.name).toBe("Residencial");
+    });
+
+    it("leitura ilegível depois da remoção: é repetida uma vez; se continuar ilegível, 'Requer revisão' sem gravar", async () => {
+      const queue = async (serial: string, onuId: number) => {
+        const p = await previewRemove(admin, await authorized(serial, onuId));
+        const res = await post("/operations", admin, { previewToken: p.previewToken, confirmSerial: serial }, { "idempotency-key": key() });
+        expect(res.statusCode, res.body).toBe(201);
+        return res.json().id as string;
+      };
+      // Uma resposta vazia: a segunda leitura comprova a remoção e a operação termina.
+      olt.blankAfterRemoval = 1;
+      const first = await queue("SYNT00000F21", 21);
+      expect(await run(first)).toBe("succeeded");
+      expect(olt.sent.filter((c) => c === "save")).toHaveLength(1);
+      // Duas respostas vazias seguidas: nada é presumido e a gravação não é enviada.
+      olt.blankAfterRemoval = 2;
+      const second = await queue("SYNT00000F22", 22);
+      expect(await run(second)).toBe("needs_review");
+      expect((await stepsOf(second)).find((s) => s.key === "verify_removed")).toMatchObject({ status: "indeterminate", detail: expect.stringMatching(/resposta vazia/) });
+      expect(olt.sent.filter((c) => c === "save")).toHaveLength(1);
     });
 
     it("ONU cadastrada fora do painel (sem perfil): a remoção confere a whitelist e não inventa conferência de serviço", async () => {

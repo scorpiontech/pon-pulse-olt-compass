@@ -1,7 +1,7 @@
 import type { CustomerAccess, OperationChecks, OperationKind, OperationStatus, ServiceType, StepStatus } from "../contract/types.js";
 import { tx, type Db } from "../db.js";
 import { commands, parseVersion, parseWhitelist, parseDiscovery, type OpticalInfo, type WhitelistEntry } from "../driver/an6001.js";
-import { DeviceError, TransportError, ValidationError } from "../driver/errors.js";
+import { DeviceError, ParseError, TransportError, ValidationError } from "../driver/errors.js";
 import type { CommandRunner } from "../driver/telnet.js";
 import { renderCommands, renderPattern, serviceTemplates, type TemplateVars, type WriteSettingsInput } from "../driver/templates.js";
 import { PPPOE_NOTE, type StepKey } from "../operations/plan.js";
@@ -44,12 +44,16 @@ interface StepResult {
   detail: string;
 }
 
-/** Leitura não altera a OLT: uma queda de sessão permite uma nova tentativa. */
+/**
+ * Leitura não altera a OLT: uma queda de sessão ou uma resposta que não pôde ser interpretada
+ * (ex.: resposta vazia logo depois de uma escrita) permite uma nova tentativa, em sessão nova.
+ * Se a segunda também falhar, o erro segue adiante; nunca vira lista vazia.
+ */
 async function read<T>(deps: OperationDeps, fn: (cli: CommandRunner) => Promise<T>): Promise<T> {
   try {
     return await deps.cli(fn);
   } catch (e) {
-    if (!(e instanceof TransportError)) throw e;
+    if (!(e instanceof TransportError) && !(e instanceof ParseError)) throw e;
     return deps.cli(fn);
   }
 }

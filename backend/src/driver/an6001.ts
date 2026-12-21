@@ -166,7 +166,8 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
     }
     rows.push(cols);
   }
-  if (!header) throw new ParseError(`${what}: cabeçalho da tabela não encontrado.`);
+  // Diferencia "a OLT não devolveu nada" de "devolveu algo sem cabeçalho": ajuda a achar a causa.
+  if (!header) throw new ParseError(lines.every((l) => l.trim() === "") ? `${what}: a OLT devolveu uma resposta vazia.` : `${what}: cabeçalho da tabela não encontrado.`);
   if (declaredTotal !== null && declaredTotal !== rows.length) throw new ParseError(`${what}: total declarado (${declaredTotal}) difere das linhas lidas (${rows.length}); resposta incompleta.`);
   return { header, rows };
 }
