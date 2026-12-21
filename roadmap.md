@@ -31,3 +31,8 @@
 
 - [x] Integrar autorização ao inventário com CAP_ONU_STATE, preservar identificação e sinalizar falhas sem inventar Offline.
 - [x] Testar com PostgreSQL (140 testes da API/worker e 22 do painel), gerar e conferir pacote 0.4.5 e roteiro de atualização da VM.
+
+## Enlace "dn" na autorização (0.4.6)
+- [x] Aceitar `OST = dn` (forma real do RP1300-IB) como Offline; valor desconhecido continua sendo falha de leitura.
+- [x] Fixture real de 2026-12-21 e teste do interpretador.
+- [ ] Conferir na VM: ONU de bancada desligada aparece Offline sem aviso; religada volta a Online.

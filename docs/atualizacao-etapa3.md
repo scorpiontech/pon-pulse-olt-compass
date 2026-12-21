@@ -90,7 +90,8 @@ Na VM, após atualizar o pacote, mantenha `CAP_INVENTORY=true` e adicione
 Não há nova migração nem alteração nos comandos de escrita. `CAP_PROVISION` e
 `CAP_DEPROVISION` continuam desligadas; não precisa ativar SNMP ou óptica.
 
-`ST=A` com `OST=up` significa Online; `ST=A` com `OST=down` significa Offline.
+`ST=A` com `OST=up` significa Online; `ST=A` com `OST=dn` significa Offline (a CLI do
+RP1300-IB abrevia "down" como `dn`; a partir da 0.4.6 as duas formas são aceitas).
 Preautorizada/reservada (`P`/`R`) fica Desconhecido. Cada leitura precisa confirmar
 ONU-ID e serial da whitelist. Se falhar ou divergir, a PON não é reconciliada nessa
 rodada: último estado/horário e identificação são preservados, com motivo da falha
@@ -98,5 +99,5 @@ rodada: último estado/horário e identificação são preservados, com motivo d
 não se consulta autorização quando ela não tem ONUs. O sucesso seguinte limpa a falha.
 
 Confira a ONU de bancada no painel e compare com `show authorization 1/1/1` na OLT.
-Para testar Offline, desconecte somente a ONU de bancada e confirme `OST=down` na CLI;
+Para testar Offline, desconecte somente a ONU de bancada e confirme `OST=dn` na CLI;
 reconecte para confirmar Online. Isso verifica enlace óptico, não sessão PPPoE.

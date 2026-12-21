@@ -283,11 +283,13 @@ export function parseAuthorization(output: string, expected: PonAddress): Author
     const raw = field(r, "phyid");
     const phyId = raw.toUpperCase();
     const status = field(r, "st");
-    const link = field(r, "ost");
+    // A CLI do RP1300-IB abrevia o enlace caído como "dn" (captura de 2026-12-21).
+    const ost = field(r, "ost");
+    const link = ost === "up" ? "up" : ost === "dn" || ost === "down" ? "down" : null;
     if (slot !== expected.slot || pon !== expected.pon || !Number.isInteger(onuId) || onuId < 1 || onuId > 128 || !/^[0-9A-Z]{8,20}$/.test(phyId)) throw new ParseError(`${what}: endereço ou serial inválido.`);
     if (seen.has(onuId)) throw new ParseError(`${what}: ONU-ID repetido.`);
     if (status !== "A" && status !== "P" && status !== "R") throw new ParseError(`${what}: estado de autorização desconhecido.`);
-    if (link !== "up" && link !== "down") throw new ParseError(`${what}: estado do enlace desconhecido.`);
+    if (link === null) throw new ParseError(`${what}: estado do enlace desconhecido.`);
     seen.add(onuId);
     return { slot, pon, onuId, model: field(r, "onutype"), phyId, ...(raw !== phyId ? { phyIdRaw: raw } : {}), status, link, vendor: field(r, "vendor"), realType: field(r, "realtype") };
   });

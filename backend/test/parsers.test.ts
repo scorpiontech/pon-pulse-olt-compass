@@ -210,6 +210,13 @@ describe("autorização e serviço Bridge — captura de 2026-12-20", () => {
   it("lê ONU autorizada e ligada sem devolver campos secretos", () => {
     expect(parseAuthorization(real(file), PON1)).toEqual([{ slot: 1, pon: 1, onuId: 1, model: "5506-01-A1", phyId: "ANONE139C6A6", status: "A", link: "up", vendor: "ITBS", realType: "R1v2" }]);
   });
+  it("lê ONU autorizada e desligada: a OLT escreve OST \"dn\" (captura de 2026-12-21)", () => {
+    const down = "show-authorization.1-1.2026-12-21.txt";
+    expect(real(down)).toMatch(/ A {2}0 {3}dn {2}/);
+    expect(parseAuthorization(real(down), PON1)).toEqual(JSON.parse(real(down.replace(".txt", ".expected.json"))));
+    expect(parseAuthorization(real(down), PON1)[0]?.link).toBe("down");
+    expect(() => parseAuthorization(real(down).replace(" dn ", " xx "), PON1)).toThrow(/estado do enlace desconhecido/);
+  });
   it("zero exige total explícito e confirmação, nunca título sozinho", () => {
     expect(parseAuthorization("----- ONU Auth Table, Total ITEM = 0 -----\nCommand executes success.", PON1)).toEqual([]);
     expect(() => parseAuthorization("----- ONU Auth Table, Total ITEM = 0 -----", PON1)).toThrow(ParseError);

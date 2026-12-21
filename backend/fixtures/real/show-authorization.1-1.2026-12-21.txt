@@ -1,0 +1,9 @@
+----- ONU Auth Table, Total ITEM = 1 -----
+
+A: Authorized  P: Preauthorized  R: System Reserved
+
+----- ONU Auth Table, SLOT = 1, PON = 1, ITEM = 1 -----
+Slot Pon Onu OnuType        ST Lic OST PhyId        PhyPwd     LogicId                  LogicPwd     Vendor RealType
+---- --- --- -------------- -- --- --- ------------ ---------- ------------------------ ------------ ------ --------------------
+1    1   1   5506-01-A1     A  0   dn  ANONE139C6A6                                                  ITBS   R1v2
+Command executes success.

@@ -164,7 +164,7 @@ roteador o `probe` mascara a senha PPPoE e a chave do Wi-Fi, mas confira antes d
 
 | Item | O que trazer para habilitar |
 |---|---|
-| Estado online/offline das ONUs | Captura A/up validada; na versão 0.4.5, ligar CAP_ONU_STATE com CAP_INVENTORY. Conferir down/up na ONU de bancada conforme docs/atualizacao-etapa3.md |
+| Estado online/offline das ONUs | Capturas A/up e A/dn validadas (a OLT escreve `dn`, aceito a partir da 0.4.6); ligar CAP_ONU_STATE com CAP_INVENTORY |
 | Descobertas pendentes | `docs/homologacao-escrita.md`, seção 2 (`CAP_DISCOVERY`) |
 | CPU | OID da MIB do equipamento e o escopo da leitura (`SNMP_CPU_OID`, `SNMP_CPU_SCOPE`, `CAP_CPU=true`) |
 | Uptime do sistema | Fonte que identifique o uptime do sistema (não o do agente) |
