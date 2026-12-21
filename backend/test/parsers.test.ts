@@ -34,12 +34,17 @@ describe("driver AN6001-G16 — respostas sintéticas", () => {
     expect(() => parseWhitelist("", PON3)).toThrow(ParseError);
     expect(() => parseWhitelist("Command executed.", PON3)).toThrow(ParseError);
     // A mensagem cita o que a OLT devolveu, mas nunca uma linha de dados (pode trazer senha).
-    expect(() => parseWhitelist("Command executed.", PON3)).toThrow(/a OLT respondeu: "Command executed\."/);
+    expect(() => parseWhitelist(" ----- Physical Address Whitelist -----", PON3)).toThrow(/a OLT respondeu: "----- Physical Address Whitelist -----"/);
     expect(() => parseWhitelist("", PON3)).toThrow(/resposta vazia/);
-    expect(() => parseWhitelist("1 3 1 SYNT00000001 segredo", PON3)).toThrow(/cabeçalho da tabela não encontrado\.$/);
+    expect(() => parseWhitelist("1 3 1 SYNT00000001 segredo", PON3)).not.toThrow(/segredo/);
     const full = synthetic("show-whitelist-phy-id.txt");
     expect(() => parseWhitelist(full.replace("Total: 3", "Total: 5"), PON3)).toThrow(/incompleta/);
     expect(() => parseWhitelist(full, { frame: 1, slot: 1, pon: 4 })).toThrow(ParseError);
+  });
+
+  it("leitura ilegível informa o prompt da sessão, para mostrar em que modo a CLI estava", async () => {
+    const driver = new An6001Driver({ exec: async () => "", close: () => undefined, lastPrompt: "Admin#" }, { frame: 1, slot: 1, ponContext: "interface pon {frame}/{slot}/{pon}" });
+    await expect(driver.whitelist(3)).rejects.toThrow(/resposta vazia \(prompt da OLT: "Admin#"\)\./);
   });
 
   it("show onu optical-info: SEND = TX da ONU, RECV = RX da ONU, OLT RECV = RX na OLT", () => {

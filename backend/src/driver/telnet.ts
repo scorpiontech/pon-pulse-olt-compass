@@ -47,6 +47,8 @@ function clean(text: string): string {
 
 export interface CommandRunner {
   exec(command: string): Promise<string>;
+  /** Prompt que encerrou a última resposta: mostra em que modo da CLI a sessão está. */
+  lastPrompt?: string;
   close(): void;
 }
 
@@ -55,6 +57,7 @@ export class TelnetSession implements CommandRunner {
   private waiter: (() => void) | null = null;
   private closed: Error | null = null;
   private pending = Buffer.alloc(0);
+  lastPrompt = "";
 
   private constructor(
     private socket: net.Socket,
@@ -222,7 +225,7 @@ export class TelnetSession implements CommandRunner {
     const lines = out.split("\n");
     // Remove o eco do comando e a linha final do prompt.
     if (lines[0] !== undefined && lines[0].trim().endsWith(command.trim())) lines.shift();
-    lines.pop();
+    this.lastPrompt = (lines.pop() ?? "").trim().slice(0, 64);
     const body = lines.join("\n").replace(/^\n+|\s+$/g, "");
     if (errorPattern.test(body)) throw new DeviceError(`A OLT recusou o comando "${command}": ${body.split("\n").find((l) => l.trim()) ?? ""}`.trim());
     return body;

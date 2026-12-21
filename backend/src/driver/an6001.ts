@@ -474,7 +474,15 @@ export class An6001Driver {
 
   async whitelist(pon: number): Promise<WhitelistEntry[]> {
     const a = this.address(pon);
-    return parseWhitelist(await this.cli.exec(commands.whitelist(a)), a);
+    const out = await this.cli.exec(commands.whitelist(a));
+    try {
+      return parseWhitelist(out, a);
+    } catch (e) {
+      // O prompt diz em que modo da CLI a sessão estava: sem ele, uma resposta vazia não tem explicação.
+      const prompt = this.cli.lastPrompt;
+      if (e instanceof ParseError && prompt) throw new ParseError(`${e.message.replace(/\.$/, "")} (prompt da OLT: "${prompt}").`);
+      throw e;
+    }
   }
 
   async authorization(pon: number): Promise<AuthorizationEntry[]> {
