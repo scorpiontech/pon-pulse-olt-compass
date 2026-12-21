@@ -51,4 +51,6 @@
 ## Diagnóstico da leitura ilegível (0.4.9)
 
 - [x] Mensagem "cabeçalho da tabela não encontrado" mostra a primeira linha devolvida pela OLT.
+- [x] Mensagem inclui o prompt da sessão; linha de dados da lista de ONUs nunca é citada (coluna de senha).
+- [x] Pacote 0.4.9 gerado e conferido (23 testes do painel, 144 da API/worker) e roteiro de atualização; substitui a 0.4.8.
 - [ ] Descobrir, com a mensagem nova ou com o `probe.js`, por que as 16 PONs deixaram de ser lidas depois do desprovisionamento (alarme "Coleta sem resposta").

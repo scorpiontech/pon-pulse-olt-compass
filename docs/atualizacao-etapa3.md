@@ -126,3 +126,6 @@ inventário das 16 PONs passaram a falhar com "cabeçalho da tabela não encontr
 tela mostrasse o que a OLT devolveu. A mensagem agora traz a primeira linha da resposta
 (`a OLT respondeu "..."`), para que a causa apareça no alarme e na operação. Nenhum comando
 enviado à OLT mudou.
+
+A mensagem também informa o prompt da sessão (`prompt da OLT: "..."`), que mostra em que modo
+da CLI a leitura foi feita. Em tabela com coluna de senha, uma linha de dados nunca é citada.
