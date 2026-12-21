@@ -45,4 +45,5 @@
 ## Leitura ilegível depois de uma escrita (0.4.8)
 
 - [x] Leitura de conferência repetida uma vez em sessão nova; mensagem distingue resposta vazia.
+- [x] Pacote 0.4.8 gerado e conferido (23 testes do painel, 143 da API/worker) e roteiro de atualização da VM.
 - [ ] Conferir na VM com a OLT real: repetir o desprovisionamento e, se voltar "Requer revisão", capturar a mensagem exata.
