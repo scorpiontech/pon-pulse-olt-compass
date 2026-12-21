@@ -34,7 +34,7 @@ describe("driver AN6001-G16 — respostas sintéticas", () => {
     expect(() => parseWhitelist("", PON3)).toThrow(ParseError);
     expect(() => parseWhitelist("Command executed.", PON3)).toThrow(ParseError);
     // A mensagem cita o que a OLT devolveu, mas nunca uma linha de dados (pode trazer senha).
-    expect(() => parseWhitelist(" ----- Physical Address Whitelist -----", PON3)).toThrow(/a OLT respondeu: "----- Physical Address Whitelist -----"/);
+    expect(() => parseWhitelist(" ----- Logical Address Whitelist -----", PON3)).toThrow(/a OLT respondeu: "----- Logical Address Whitelist -----"/);
     expect(() => parseWhitelist("", PON3)).toThrow(/resposta vazia/);
     expect(() => parseWhitelist("1 3 1 SYNT00000001 segredo", PON3)).not.toThrow(/segredo/);
     const full = synthetic("show-whitelist-phy-id.txt");
@@ -116,7 +116,17 @@ describe("driver AN6001-G16 — formato real do RP1300-IB (capturas de 2026-12-1
     expect(() => parseWhitelist(text.replace(/slot 1\s+pon 1 item 0\s*$/, ""), PON1)).toThrow(/incompleta/);
     expect(() => parseWhitelist(text.replace("item 0", "item 2"), PON1)).toThrow(/incompleta/);
     expect(() => parseWhitelist(text, { frame: 1, slot: 1, pon: 2 })).toThrow(ParseError);
-    expect(() => parseWhitelist(" ----- Physical Address Whitelist -----", PON1)).toThrow(ParseError);
+  });
+
+  it("whitelist real só com a faixa de título (captura de 2026-12-21): PON verificada com zero ONUs", () => {
+    const text = real("show-whitelist-phy-id.1-1.2026-12-21.txt");
+    expect(text.trim()).toBe("----- Physical Address Whitelist -----");
+    expect(parseWhitelist(text, PON1)).toEqual([]);
+    // Só a faixa exata e sozinha vale como vazio: outro título, sobra ou resposta em branco é erro.
+    expect(() => parseWhitelist(" ----- Logical Address Whitelist -----", PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist(`${text}\n% Unknown command`, PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist(`${text}\nSlot  Pon   Onu   Onu-Type       Phy-ID       Phy-Pwd    Used`, PON1)).toThrow(ParseError);
+    expect(() => parseWhitelist("", PON1)).toThrow(ParseError);
   });
 
   it("whitelist real com linhas: lê as colunas pelo cabeçalho e não devolve a Phy-Pwd (linhas sintéticas)", () => {

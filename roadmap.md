@@ -53,4 +53,11 @@
 - [x] Mensagem "cabeçalho da tabela não encontrado" mostra a primeira linha devolvida pela OLT.
 - [x] Mensagem inclui o prompt da sessão; linha de dados da lista de ONUs nunca é citada (coluna de senha).
 - [x] Pacote 0.4.9 gerado e conferido (23 testes do painel, 144 da API/worker) e roteiro de atualização; substitui a 0.4.8.
-- [ ] Descobrir, com a mensagem nova ou com o `probe.js`, por que as 16 PONs deixaram de ser lidas depois do desprovisionamento (alarme "Coleta sem resposta").
+- [x] Causa encontrada pelo print da OLT: lista vazia vem só com a faixa de título (corrigido na 0.4.10).
+
+## Lista de ONUs vazia só com a faixa de título (0.4.10)
+
+- [x] `parseWhitelist` aceita a faixa de título sozinha como PON vazia; fixture real de 2026-12-21 e teste.
+- [x] `probe.js` não para quando não consegue gravar a captura.
+- [ ] Conferir na VM: a ONU removida sai de Autorizadas, aparece em Descobertas e o alarme "Coleta sem resposta" fecha.
+- [ ] Gravar com `save` na OLT a remoção da op_1 (a etapa 4 não foi executada).

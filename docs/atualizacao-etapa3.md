@@ -129,3 +129,14 @@ enviado à OLT mudou.
 
 A mensagem também informa o prompt da sessão (`prompt da OLT: "..."`), que mostra em que modo
 da CLI a leitura foi feita. Em tabela com coluna de senha, uma linha de dados nunca é citada.
+
+## Lista de ONUs vazia só com a faixa de título (0.4.10)
+
+Captura real de 2026-12-21: depois de removida a última ONU, `show whitelist phy-id 1/1/1`
+devolve apenas ` ----- Physical Address Whitelist -----`, sem cabeçalho nem rodapé
+`slot s pon p item 0` (formato visto em 2026-12-19). O interpretador recusava essa resposta,
+o que deixou a operação em "Requer revisão" e as 16 PONs sem leitura. Agora essa faixa exata,
+sozinha, vale como PON verificada com zero ONUs; qualquer outra linha junto continua sendo erro.
+
+O `probe.js` deixou de parar quando não consegue gravar em `fixtures/real` (caso de rodar como
+o usuário do worker): ele avisa e mostra a resposta anonimizada na tela.

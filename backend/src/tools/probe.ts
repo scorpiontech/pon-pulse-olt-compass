@@ -20,7 +20,7 @@ if (!Number.isInteger(pon)) {
 }
 const cfg = loadWorkerConfig({ ...process.env, CAP_UPLINK: "false", CAP_AGENT_UPTIME: "false", CAP_CPU: "false", CAP_INVENTORY: "true" });
 const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../fixtures/real");
-await mkdir(outDir, { recursive: true });
+await mkdir(outDir, { recursive: true }).catch(() => undefined);
 const stamp = new Date().toISOString().slice(0, 10);
 const address = { frame: cfg.OLT_PON_FRAME, slot: cfg.OLT_PON_SLOT, pon };
 
@@ -34,7 +34,13 @@ async function capture(name: string, command: string, parse: (o: string) => unkn
     return;
   }
   const file = path.join(outDir, `${name}.${stamp}.txt`);
-  await writeFile(file, `${anonymize(output)}\n`);
+  // Sem permissão de escrita na pasta (ex.: rodando como o usuário do worker), a leitura ainda é
+  // interpretada e a resposta anonimizada vai para a tela, em vez de o teste parar no primeiro comando.
+  try {
+    await writeFile(file, `${anonymize(output)}\n`);
+  } catch (e) {
+    console.log(`  (não gravei ${path.basename(file)}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}; resposta da OLT abaixo)\n${anonymize(output).replace(/^/gm, "  | ")}`);
+  }
   try {
     console.log(`✓ ${command} → ${path.basename(file)}; interpretado:`, JSON.stringify(parse(output)).slice(0, 200));
   } catch (e) {

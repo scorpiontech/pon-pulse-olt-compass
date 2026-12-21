@@ -200,7 +200,8 @@ export interface WhitelistEntry {
 const PWD_TABLE: TableOptions = { allowEmpty: /^phy-?_?pwd$/, hideRows: true };
 
 /**
- * show whitelist phy-id <frame>/<slot>/<pon>: cadastro físico da PON. Tabela vazia é zero verificado.
+ * show whitelist phy-id <frame>/<slot>/<pon>: cadastro físico da PON. Tabela vazia é zero verificado;
+ * a faixa de título sozinha também (é o que a OLT devolve sem nenhuma ONU cadastrada).
  * No formato real a resposta termina com "slot <s> pon <p> item <n>": o rodapé é obrigatório
  * e tem de bater com a PON consultada e com o número de linhas lidas. A coluna Phy-Pwd
  * nunca é devolvida; ela vem em branco quando a ONU foi cadastrada sem senha.
@@ -208,6 +209,10 @@ const PWD_TABLE: TableOptions = { allowEmpty: /^phy-?_?pwd$/, hideRows: true };
 export function parseWhitelist(output: string, expected: PonAddress): WhitelistEntry[] {
   const what = "show whitelist phy-id";
   const lines = output.split("\n");
+  // Captura real de 2026-12-21 (RP1300-IB): depois de removida a última ONU, a OLT devolve só a
+  // faixa de título, sem cabeçalho nem rodapé. Só essa linha exata, sozinha, vale como lista vazia.
+  const filled = lines.map((l) => l.replace(/\r/g, "").trim()).filter((l) => l !== "");
+  if (filled.length === 1 && /^-{3,}\s*Physical Address Whitelist\s*-{3,}$/i.test(filled[0] as string)) return [];
   let last = lines.length - 1;
   while (last >= 0 && (lines[last] as string).trim() === "") last -= 1;
   const footer = last >= 0 ? /^slot\s+(\d+)\s+pon\s+(\d+)\s+item\s+(\d+)$/i.exec((lines[last] as string).trim()) : null;
