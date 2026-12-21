@@ -135,6 +135,8 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
   const rows: string[][] = [];
   let declaredTotal: number | null = null;
   const quote = (line: string) => (options.hideRows ? "" : `: "${line.slice(0, 60)}"`);
+  // Fora da tabela: em tabela com senha, uma linha de dados (começa por número) nunca é citada.
+  const quoteLoose = (line: string) => (options.hideRows && /^\s*\d/.test(line) ? "" : `: "${line.trim().slice(0, 80)}"`);
   for (const raw of lines) {
     const line = raw.trim();
     const first = afterHeader;
@@ -152,7 +154,7 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
     }
     let cols = line.split(/\s{1,}|\s*\|\s*/).filter(Boolean);
     if (!header) {
-      if (!isHeader(cols.map((c) => c.toLowerCase()))) throw new ParseError(`${what}: linha inesperada antes do cabeçalho: "${line.slice(0, 60)}".`);
+      if (!isHeader(cols.map((c) => c.toLowerCase()))) throw new ParseError(`${what}: linha inesperada antes do cabeçalho${quoteLoose(line)}.`);
       header = cols.map((c) => c.toLowerCase());
       afterHeader = true;
       continue;
@@ -171,9 +173,8 @@ export function parseTable(output: string, what: string, isHeader: (cols: string
   if (!header) {
     const first = lines.find((l) => l.trim() !== "");
     if (first === undefined) throw new ParseError(`${what}: a OLT devolveu uma resposta vazia.`);
-    // Em tabela com senha, uma linha de dados (começa por número) nunca é citada.
-    const shown = options.hideRows && /^\s*\d/.test(first) ? "" : `; a OLT respondeu: "${first.trim().slice(0, 80)}"`;
-    throw new ParseError(`${what}: cabeçalho da tabela não encontrado${shown}.`);
+    const shown = quoteLoose(first);
+    throw new ParseError(`${what}: cabeçalho da tabela não encontrado${shown ? `; a OLT respondeu${shown}` : ""}.`);
   }
   if (declaredTotal !== null && declaredTotal !== rows.length) throw new ParseError(`${what}: total declarado (${declaredTotal}) difere das linhas lidas (${rows.length}); resposta incompleta.`);
   return { header, rows };
