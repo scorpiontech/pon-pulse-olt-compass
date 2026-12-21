@@ -98,7 +98,10 @@ export function onuView(r: Row, ctx: Ctx): Onu {
   if (!r.status_at) {
     statusQuality = ctx.stateDisabledReason ? "unsupported" : "unavailable";
     statusReason ??= ctx.stateDisabledReason ?? "Estado ainda não coletado.";
-  } else if ((ctx.now - r.status_at.getTime()) / 1000 > ctx.inventoryIntervalS * STALE_FACTOR) {
+  } else if (ctx.stateDisabledReason) {
+    statusQuality = "stale";
+    statusReason = ctx.stateDisabledReason;
+  } else if (statusReason?.startsWith("Falha na coleta de estado:") || (ctx.now - r.status_at.getTime()) / 1000 > ctx.inventoryIntervalS * STALE_FACTOR) {
     statusQuality = "stale";
     statusReason ??= "Estado sem atualização recente; exibindo o último valor.";
   } else statusQuality = "available";

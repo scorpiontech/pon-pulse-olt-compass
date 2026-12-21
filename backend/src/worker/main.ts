@@ -70,7 +70,7 @@ async function inventory() {
         await db.query("update olts set firmware_reported = $2, hardware_revision = $3, cards = $4, identified_at = now() where id = $1", [oltId, version.firmware, version.hardwareRevision, JSON.stringify(cards)]);
         identifiedAt = Date.now();
       }
-      const r = await collectInventory(db, oltId, driver, stateReason, cfg.CAP_DISCOVERY);
+      const r = await collectInventory(db, oltId, driver, stateReason, cfg.CAP_DISCOVERY, cfg.CAP_ONU_STATE);
       if (r.failed.length) throw new Error(`${r.failed.length} PON(s) sem resposta válida: ${r.failed.map((f) => `PON ${f.pon} (${f.error})`).join("; ")}`);
     }),
   );

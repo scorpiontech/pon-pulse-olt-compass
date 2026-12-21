@@ -467,6 +467,12 @@ export class An6001Driver {
     return parseWhitelist(await this.cli.exec(commands.whitelist(a)), a);
   }
 
+  async authorization(pon: number): Promise<AuthorizationEntry[]> {
+    const a = this.address(pon);
+    const cmd = `show authorization ${intIn("frame", a.frame, 0, 16)}/${intIn("slot", a.slot, 0, 16)}/${intIn("pon", a.pon, 1, 16)}`;
+    return parseAuthorization(await this.cli.exec(cmd), a);
+  }
+
   /** Respostas já lidas nesta sessão: o comando por slot serve às 16 PONs com um único envio. */
   private discoveryOutputs = new Map<string, string>();
 

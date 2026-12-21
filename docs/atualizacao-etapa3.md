@@ -80,3 +80,23 @@ versão invalida as prévias feitas com a anterior.
 ## Identificação do cliente (0.4.4)
 
 Após atualizar, entre como operador ou administrador. Abra ONUs, clique no serial e use **Editar identificação** → **Nome do cliente / Descrição** → **Salvar identificação**. Na lista, pesquise por serial ou cliente. No provisionamento, o campo é opcional e fica no inventário após sucesso. Pode ficar vazio, tem limite de 200 caracteres e não modifica a OLT. Não precisa mudar `worker.env` nem habilitar escritas para editar ONUs existentes.
+
+
+## Estado Online/Offline (0.4.5)
+
+A coleta agora pode combinar a whitelist com `show authorization <frame>/<slot>/<pon>`.
+Na VM, após atualizar o pacote, mantenha `CAP_INVENTORY=true` e adicione
+`CAP_ONU_STATE=true` em `/etc/gtech-olt/worker.env`. Reinicie `gtech-olt-worker`.
+Não há nova migração nem alteração nos comandos de escrita. `CAP_PROVISION` e
+`CAP_DEPROVISION` continuam desligadas; não precisa ativar SNMP ou óptica.
+
+`ST=A` com `OST=up` significa Online; `ST=A` com `OST=down` significa Offline.
+Preautorizada/reservada (`P`/`R`) fica Desconhecido. Cada leitura precisa confirmar
+ONU-ID e serial da whitelist. Se falhar ou divergir, a PON não é reconciliada nessa
+rodada: último estado/horário e identificação são preservados, com motivo da falha
+(e último estado marcado desatualizado). PON vazia só vale após whitelist completa;
+não se consulta autorização quando ela não tem ONUs. O sucesso seguinte limpa a falha.
+
+Confira a ONU de bancada no painel e compare com `show authorization 1/1/1` na OLT.
+Para testar Offline, desconecte somente a ONU de bancada e confirme `OST=down` na CLI;
+reconecte para confirmar Online. Isso verifica enlace óptico, não sessão PPPoE.

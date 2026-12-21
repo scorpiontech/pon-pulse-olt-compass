@@ -81,6 +81,12 @@ describe("configuração", () => {
     expect(() => loadWorkerConfig({ ...base, CAP_CPU: "true" })).toThrow(/SNMP_CPU_OID/);
     expect(() => loadApiConfig({ DATABASE_URL: "postgres://x" })).toThrow(/PUBLIC_ORIGIN/);
   });
+  it("status começa desligado, exige inventário e publica a fonte validada quando ligado", () => {
+    expect(loadWorkerConfig(base).CAP_ONU_STATE).toBe(false);
+    expect(() => loadWorkerConfig({ ...base, CAP_ONU_STATE: "true" })).toThrow("CAP_ONU_STATE exige CAP_INVENTORY");
+    const cfg = loadWorkerConfig({ ...base, CAP_ONU_STATE: "true", CAP_INVENTORY: "true", OLT_TELNET_USER: "u", OLT_TELNET_PASSWORD: "p" });
+    expect(capabilitiesFor(cfg).find((c) => c.id === "onu_state")).toMatchObject({ state: "verified", source: "Telnet: show authorization", reason: null });
+  });
   it("interpreta o mapeamento de uplinks", () => {
     expect(parseUplinks("XGE 1=xge0/1|Uplink 10G porta 1; GE 1=ge0/1")).toEqual([
       { name: "XGE 1", ifMatch: "xge0/1", physicalPort: "Uplink 10G porta 1" },

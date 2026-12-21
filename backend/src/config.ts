@@ -85,6 +85,7 @@ const workerSchema = z.object({
   CAP_AGENT_UPTIME: bool(true),
   CAP_CPU: bool(false),
   CAP_INVENTORY: bool(false),
+  CAP_ONU_STATE: bool(false),
   CAP_OPTICS: bool(false),
   CAP_SYSLOG: bool(false),
 
@@ -176,6 +177,7 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     throw new Error("Configuração inválida: SNMP 2c exige SNMP_COMMUNITY.");
   if ((c.CAP_INVENTORY || c.CAP_OPTICS) && (!c.OLT_TELNET_USER || !c.OLT_TELNET_PASSWORD))
     throw new Error("Configuração inválida: coletas por Telnet exigem OLT_TELNET_USER e OLT_TELNET_PASSWORD.");
+  if (c.CAP_ONU_STATE && !c.CAP_INVENTORY) throw new Error("Configuração inválida: CAP_ONU_STATE exige CAP_INVENTORY.");
   if (c.CAP_DISCOVERY && !c.CAP_INVENTORY) throw new Error("Configuração inválida: CAP_DISCOVERY exige CAP_INVENTORY.");
   for (const problem of checkWriteSettings(c)) throw new Error(`Configuração inválida: ${problem}`);
   if (c.CAP_CPU && !c.SNMP_CPU_OID) throw new Error("Configuração inválida: CAP_CPU exige SNMP_CPU_OID validado.");

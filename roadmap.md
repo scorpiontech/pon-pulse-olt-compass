@@ -26,3 +26,8 @@
 - [x] Editar e salvar identificação local (operador/admin), exibir e pesquisar nas ONUs.
 - [x] Informar identificação opcional no provisionamento e preservar após coleta.
 - [x] Testar painel (22 testes e navegador) e API/worker (130 testes com PostgreSQL), gerar pacote 0.4.4 atualizado para a VM.
+
+## Estado Online/Offline (0.4.5)
+
+- [x] Integrar autorização ao inventário com CAP_ONU_STATE, preservar identificação e sinalizar falhas sem inventar Offline.
+- [x] Testar com PostgreSQL (140 testes da API/worker e 22 do painel), gerar e conferir pacote 0.4.5 e roteiro de atualização da VM.

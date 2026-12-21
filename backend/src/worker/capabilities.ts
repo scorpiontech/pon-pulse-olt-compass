@@ -28,7 +28,7 @@ export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
     read("optics", "Óptica individual da ONU", cfg.CAP_OPTICS, "Telnet: show onu optical-info", "CAP_OPTICS"),
     read("cpu", "CPU", cfg.CAP_CPU, `SNMP ${cfg.SNMP_CPU_OID ?? ""}`.trim(), "CAP_CPU"),
     read("syslog", "Recebimento de syslog", cfg.CAP_SYSLOG, `UDP ${cfg.SYSLOG_LISTEN_PORT}`, "CAP_SYSLOG"),
-    never("onu_state", "Estado online/offline das ONUs"),
+    read("onu_state", "Estado online/offline das ONUs", cfg.CAP_ONU_STATE, "Telnet: show authorization", "CAP_ONU_STATE"),
     read("discoveries", "Descobertas pendentes", cfg.CAP_DISCOVERY, "Telnet: leitura de ONUs não autorizadas", "CAP_DISCOVERY"),
     never("sys_uptime", "Uptime do sistema", "Só o tempo do agente SNMP (sysUpTime.0) tem fonte; o uptime do sistema aguarda fonte validada."),
     never("active_alarms", "Tabela de alarmes ativos"),

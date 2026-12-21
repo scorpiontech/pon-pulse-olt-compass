@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { WhitelistEntry } from "../src/driver/an6001.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { An6001Driver, parseAuthorization, type AuthorizationEntry, type WhitelistEntry } from "../src/driver/an6001.js";
 import { ParseError } from "../src/driver/errors.js";
 import { OID, type SnmpClient, type SnmpValue } from "../src/driver/snmp.js";
 import { applySyslog, clearAlarm, raiseAlarm, type SyslogRule } from "../src/worker/alarms.js";
 import { collectHealth, collectInventory, collectOnuOptics, UplinkCollector } from "../src/worker/collectors.js";
 import { Scheduler } from "../src/worker/scheduler.js";
+import { onuView } from "../src/api/views.js";
 import { createTestDb, TEST_DB, type TestDb } from "./helpers.js";
 
 const entry = (pon: number, onuId: number, phyId: string, model = "ONU-B1"): WhitelistEntry => ({ slot: 1, pon, onuId, model, phyId });
@@ -193,5 +195,104 @@ describe.skipIf(!TEST_DB)("coletores", () => {
       expect(await clearAlarm(t.db, t.oltId, "nao-existe")).toBe(false);
       await raiseAlarm(t.db, signal(/ONU (\S+)/.exec("ONU x") as RegExpExecArray, t.oltId));
     });
+  });
+});
+
+describe.skipIf(!TEST_DB)("inventário com estado de autorização", () => {
+  let t: TestDb;
+  const serial = "ANONE139C6A6";
+  let states: AuthorizationEntry[];
+  let fail: Error | null;
+  const driver = {
+    whitelist: async (pon: number) => pon === 1 ? [entry(1, 1, serial, "5506-01-A1")] : [],
+    authorization: async () => {
+      if (fail) throw fail;
+      return states;
+    },
+  };
+  const collect = () => collectInventory(t.db, t.oltId, driver, "Estado ainda não coletado.", false, true);
+  const row = async () => (await t.db.query("select * from onus where serial = $1", [serial])).rows[0];
+  beforeEach(async () => {
+    t = await createTestDb();
+    states = parseAuthorization(readFileSync(new URL("../fixtures/real/show-authorization.1-1.2026-12-20.txt", import.meta.url), "utf8"), { frame: 1, slot: 1, pon: 1 });
+    fail = null;
+  });
+  afterEach(() => t.drop());
+
+  it("captura real A/up registra Online e preserva nome do cliente após novas coletas", async () => {
+    expect(await collect()).toEqual({ ok: 16, failed: [] });
+    expect(await row()).toMatchObject({ status: "online", status_reason: null });
+    expect((await row()).status_at).toBeInstanceOf(Date);
+    await t.db.query("update onus set label = 'Onu Cliente Teste' where serial = $1", [serial]);
+    await collect();
+    expect(await row()).toMatchObject({ status: "online", label: "Onu Cliente Teste" });
+  });
+  it("A/down registra Offline e A/up recupera para Online", async () => {
+    states = states.map((a) => ({ ...a, link: "down" }));
+    await collect();
+    expect((await row()).status).toBe("offline");
+    states = states.map((a) => ({ ...a, link: "up" }));
+    await collect();
+    expect((await row()).status).toBe("online");
+  });
+  it("falha preserva último estado e horário, sinaliza stale e sucesso limpa motivo", async () => {
+    await collect();
+    const before = await row();
+    fail = new ParseError("show authorization: resposta incompleta");
+    expect((await collect()).failed).toHaveLength(1);
+    const after = await row();
+    expect(after).toMatchObject({ status: "online", status_at: before.status_at, removed_at: null });
+    expect(after.status_reason).toContain("resposta incompleta");
+    const ctx = { cfg: t.cfg, opticsIntervalS: 600, opticsDisabledReason: "Desligada", inventoryIntervalS: 300, stateDisabledReason: null, now: Date.now() };
+    expect(onuView(after, ctx)).toMatchObject({ status: "online", statusQuality: "stale" });
+    expect(onuView(before, { ...ctx, stateDisabledReason: "CAP_ONU_STATE desligada" })).toMatchObject({ status: "online", statusQuality: "stale", statusReason: "CAP_ONU_STATE desligada" });
+    fail = null;
+    await collect();
+    expect(onuView(await row(), ctx)).toMatchObject({ status: "online", statusQuality: "available", statusReason: null });
+  });
+  it("primeira leitura falha não cria ONU offline nem marca PON vazia", async () => {
+    fail = new ParseError("resposta cortada");
+    await collect();
+    expect(await row()).toBeUndefined();
+    const pon = (await t.db.query("select inventory_at, inventory_error from pon_ports where number = 1")).rows[0];
+    expect(pon.inventory_at).toBeNull();
+    expect(pon.inventory_error).toContain("cortada");
+  });
+  it("serial ou ONU-ID divergente e ONU ausente não sobrescrevem estado válido", async () => {
+    await collect();
+    const original = states;
+    for (const changed of [original.map((a) => ({ ...a, phyId: "ANON99999999" })), original.map((a) => ({ ...a, onuId: 2 })), []]) {
+      states = changed;
+      expect((await collect()).failed[0]?.error).toContain("divergentes");
+      expect((await row()).status).toBe("online");
+    }
+  });
+  it("P/R não são interpretados como Online nem Offline", async () => {
+    for (const status of ["P", "R"] as const) {
+      states = states.map((a) => ({ ...a, status }));
+      await collect();
+      expect(await row()).toMatchObject({ status: "unknown", status_reason: "ONU não está autorizada (ST diferente de A)." });
+    }
+  });
+  it("flag desligada não consulta autorização e mantém comportamento do inventário", async () => {
+    fail = new Error("não deve consultar");
+    expect(await collectInventory(t.db, t.oltId, driver, "sem fonte")).toEqual({ ok: 16, failed: [] });
+    expect(await row()).toMatchObject({ status: "unknown", status_at: null });
+  });
+  it("PON vazia confirmada não consulta autorização nem inventa ONU offline", async () => {
+    const calls: number[] = [];
+    const empty = { whitelist: async () => [], authorization: async (pon: number) => (calls.push(pon), states) };
+    expect(await collectInventory(t.db, t.oltId, empty, "sem fonte", false, true)).toEqual({ ok: 16, failed: [] });
+    expect(calls).toEqual([]);
+    expect((await t.db.query("select * from onus")).rows).toEqual([]);
+    expect((await t.db.query("select count(*)::int as n from pon_ports where inventory_at is not null")).rows[0].n).toBe(16);
+  });
+  it("driver envia consulta correta e aplica parser real por PON", async () => {
+    const calls: string[] = [];
+    const raw = readFileSync(new URL("../fixtures/real/show-authorization.1-1.2026-12-20.txt", import.meta.url), "utf8");
+    const d = new An6001Driver({ exec: async (cmd) => (calls.push(cmd), raw), close: () => undefined }, { frame: 1, slot: 1, ponContext: "interface pon {frame}/{slot}/{pon}" });
+    expect(await d.authorization(1)).toEqual(states);
+    expect(calls).toEqual(["show authorization 1/1/1"]);
+    await expect(d.authorization(2)).rejects.toThrow("outra PON");
   });
 });

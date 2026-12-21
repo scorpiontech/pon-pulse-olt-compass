@@ -8,6 +8,7 @@ import { clearAlarm, raiseAlarm } from "./alarms.js";
 
 export const SOURCES = {
   inventory: "Telnet: show whitelist phy-id",
+  state: "Telnet: show authorization",
   optics: "Telnet: show onu optical-info",
   ifmib: "SNMP IF-MIB",
   health: "SNMP sysUpTime.0",
@@ -26,7 +27,7 @@ export interface InventoryResult {
  * Lê a whitelist de cada PON e reconcilia. Uma PON só é alterada quando a resposta dela
  * foi lida e interpretada por completo; em falha, o último inventário fica intacto.
  */
-export async function collectInventory(db: Db, oltId: number, driver: Pick<An6001Driver, "whitelist"> & Partial<Pick<An6001Driver, "discoveries">>, stateReason: string, withDiscoveries = false): Promise<InventoryResult> {
+export async function collectInventory(db: Db, oltId: number, driver: Pick<An6001Driver, "whitelist"> & Partial<Pick<An6001Driver, "discoveries" | "authorization">>, stateReason: string, withDiscoveries = false, withState = false): Promise<InventoryResult> {
   const pons = (await db.query("select id, number, label from pon_ports where olt_id = $1 order by number", [oltId])).rows;
   const result: InventoryResult = { ok: 0, failed: [] };
   for (const pon of pons) {
@@ -34,6 +35,10 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
       const entries = await driver.whitelist(pon.number);
       // As duas leituras da PON valem juntas: sem a de descobertas, nada da PON é alterado.
       const found = withDiscoveries && driver.discoveries ? await driver.discoveries(pon.number) : null;
+      if (withState && !driver.authorization) throw new Error("Leitura de autorização não configurada.");
+      const states = withState && entries.length ? await driver.authorization!(pon.number) : null;
+      if (states && (states.length !== entries.length || entries.some((e) => !states.some((a) => a.onuId === e.onuId && a.phyId === e.phyId))))
+        throw new Error("show authorization: cadastro e autorização divergentes; estado não atualizado.");
       await tx(db, async (c) => {
         const current = (await c.query("select id, serial, pon_id, onu_number, model from onus where olt_id = $1 and removed_at is null", [oltId])).rows;
         const bySerial = new Map(current.map((o) => [o.serial as string, o]));
@@ -72,6 +77,13 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
             await c.query("insert into onu_events (onu_id, kind, message, source) values ($1, 'inventory', $2, $3)", [o.id, `Endereço alterado para ${pon.label}, ONU-ID ${e.onuId}.`, SOURCES.inventory]);
           } else if (o.model !== e.model) await c.query("update onus set model = $2 where id = $1", [o.id, e.model]);
         }
+        if (states) {
+          for (const a of states) {
+            const status = a.status === "A" ? (a.link === "up" ? "online" : "offline") : "unknown";
+            const reason = a.status === "A" ? null : "ONU não está autorizada (ST diferente de A).";
+            await c.query("update onus set status = $4, status_at = now(), status_reason = $5 where olt_id = $1 and pon_id = $2 and serial = $3 and removed_at is null", [oltId, pon.id, a.phyId, status, reason]);
+          }
+        }
         if (found) {
           // Descoberta é a ONU vista na PON e ainda não autorizada; fica fora da soma do inventário.
           const pending = found.filter((d) => !serials.has(d.phyId));
@@ -87,6 +99,7 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
     } catch (e) {
       const error = short(e);
       await db.query("update pon_ports set inventory_attempt_at = now(), inventory_error = $2 where id = $1", [pon.id, error]);
+      if (withState) await db.query("update onus set status_reason = $3 where olt_id = $1 and pon_id = $2 and removed_at is null", [oltId, pon.id, `Falha na coleta de estado: ${error}`]);
       result.failed.push({ pon: pon.number, error });
     }
   }
