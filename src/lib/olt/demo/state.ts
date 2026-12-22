@@ -665,6 +665,6 @@ export function buildDemoState(now: number = Date.now()): DemoState {
   finishedOp(s, now, 9 * 60, "deprovision", "succeeded", sample[75] as Onu, admin);
   finishedOp(s, now, 5 * 60, "provision", "needs_review", sample[120] as Onu, oper);
   finishedOp(s, now, 95, "provision", "succeeded", sample[200] as Onu, admin);
-  s.vlans.push({ id: "vln_17", vlan: 1001, description: "Coringa: equipamento novo ou resetado", ponId: null, ponLabel: null });
+  s.vlans.push({ id: "vln_17", vlan: 1001, description: "Equipamento novo ou resetado", ponId: null, ponLabel: null });
   return s;
 }

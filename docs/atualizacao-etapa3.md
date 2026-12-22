@@ -140,3 +140,17 @@ sozinha, vale como PON verificada com zero ONUs; qualquer outra linha junto cont
 
 O `probe.js` deixou de parar quando não consegue gravar em `fixtures/real` (caso de rodar como
 o usuário do worker): ele avisa e mostra a resposta anonimizada na tela.
+
+## VLANs por porta PON (0.5.0)
+
+A VLAN do serviço deixou de vir só do perfil. A tela **VLANs** do painel guarda a VLAN de cada
+porta PON e as VLANs coringa (válidas em qualquer PON, para equipamento novo ou resetado). O
+provisionamento sugere a VLAN da porta onde a ONU foi descoberta, permite trocar por uma
+coringa e recusa a VLAN de outra porta. Um único perfil por tipo de serviço atende as 16 PONs.
+
+- Migração nova: `004_service_vlans.sql` (tabela `service_vlans` e a coluna da VLAN na prévia,
+  na operação e na ONU). É aplicada pelo `scripts/migrate.sh`.
+- O cadastro é local: nada cria ou altera VLAN na OLT nem no uplink. Só administradores o alteram.
+- PON sem VLAN cadastrada continua usando a VLAN do perfil, como antes.
+- ONUs provisionadas antes desta versão não têm a VLAN registrada; para elas vale a do perfil.
+- Não há alteração no `worker.env`: as sequências já usam `{vlan}`.

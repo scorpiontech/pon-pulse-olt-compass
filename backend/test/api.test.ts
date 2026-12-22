@@ -170,6 +170,40 @@ describe.skipIf(!TEST_DB)("API local", () => {
     });
   });
 
+  describe("cadastro de VLANs", () => {
+    const del = (id: string, s: { cookie: string; csrf: string }) => app.inject({ method: "DELETE", url: `/api/v1/vlans/${id}`, headers: { cookie: s.cookie, "x-csrf-token": s.csrf, origin: ORIGIN } });
+    it("administrador cadastra a VLAN de uma porta e a coringa; a mesma VLAN não entra duas vezes", async () => {
+      const boss = await signIn("chefe");
+      const pon1 = (await t.db.query("select id from pon_ports where olt_id = $1 and number = 1", [t.oltId])).rows[0].id;
+      const a = await post("/api/v1/vlans", boss, { vlan: 3001, description: " Clientes da PON 1 ", ponId: `pon_${pon1}` });
+      expect(a.statusCode, a.body).toBe(201);
+      expect(a.json()).toMatchObject({ vlan: 3001, description: "Clientes da PON 1", ponId: `pon_${pon1}`, ponLabel: "1/1/1" });
+      const b = await post("/api/v1/vlans", boss, { vlan: 1001, description: "Coringa", ponId: null });
+      expect(b.json()).toMatchObject({ vlan: 1001, ponId: null, ponLabel: null });
+      const dup = await post("/api/v1/vlans", boss, { vlan: 3001, description: "", ponId: null });
+      expect(dup.statusCode).toBe(409);
+      expect(dup.json().error.code).toBe("vlan_exists");
+      const list = (await get("/api/v1/vlans", (await signIn("leitor")).cookie)).json().items;
+      expect(list.map((v: { vlan: number }) => v.vlan)).toEqual([3001, 1001]);
+      expect((await t.db.query("select outcome from audit_log where action = 'vlan.create' and target = $1", [a.json().id])).rows[0].outcome).toBe("succeeded");
+      expect((await del(a.json().id, boss)).statusCode).toBe(204);
+      expect((await del(a.json().id, boss)).statusCode).toBe(404);
+      expect((await get("/api/v1/vlans", boss.cookie)).json().items.map((v: { vlan: number }) => v.vlan)).toEqual([1001]);
+    });
+    it("só administrador altera o cadastro e valores inválidos são recusados", async () => {
+      const boss = await signIn("chefe");
+      for (const user of ["operador", "leitor"]) {
+        const s = await signIn(user);
+        expect((await post("/api/v1/vlans", s, { vlan: 3002, description: "", ponId: null })).statusCode, user).toBe(403);
+        expect((await del("vln_1", s)).statusCode, user).toBe(403);
+      }
+      expect((await app.inject({ method: "GET", url: "/api/v1/vlans" })).statusCode).toBe(401);
+      for (const body of [{ vlan: 0, description: "", ponId: null }, { vlan: 4095, description: "", ponId: null }, { vlan: 3002, description: "", ponId: "pon_999999" }, { vlan: 3002, description: "x".repeat(81), ponId: null }])
+        expect((await post("/api/v1/vlans", boss, body)).statusCode, JSON.stringify(body).slice(0, 60)).toBe(400);
+      expect((await t.db.query("select count(*)::int as n from service_vlans where vlan = 3002")).rows[0].n).toBe(0);
+    });
+  });
+
   describe("leituras", () => {
     let cookie: string;
     beforeAll(async () => {

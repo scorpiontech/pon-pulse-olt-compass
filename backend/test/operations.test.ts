@@ -287,7 +287,70 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
     await t.db.query("update discoveries set gone_at = now() where gone_at is null");
     await t.db.query("update onus set removed_at = now() where removed_at is null");
     await t.db.query("update pon_ports set inventory_at = now(), inventory_error = null");
+    await t.db.query("delete from service_vlans");
     await enable();
+  });
+
+  describe("VLAN por porta PON", () => {
+    // Os testes usam a PON 3: 3003 é a dela, 3004 a da PON 4 e 1001 a coringa.
+    beforeEach(async () => {
+      await t.db.query(
+        "insert into service_vlans (olt_id, vlan, description, pon_id) select $1, 3000 + number, '', id from pon_ports where olt_id = $1 and number in (3, 4) union all select $1, 1001, 'Coringa', null",
+        [t.oltId],
+      );
+    });
+    const preview = async (discoveryId: string, vlan?: number) => (await post("/operations/preview", operator, { kind: "provision", discoveryId, profileId: `prf_${profileId}`, ...(vlan ? { vlan } : {}) })).json();
+    const confirm = (p: { previewToken: string }) => post("/operations", operator, { previewToken: p.previewToken }, { "idempotency-key": key() });
+
+    it("sem escolha, vale a VLAN da porta: é ela que vai à OLT, fica na ONU e é usada na remoção", async () => {
+      const p = await preview(await discover("SYNT00000V01"));
+      expect(p).toMatchObject({ vlan: 3003, blockedReason: null });
+      expect(p.services.join(" ")).toContain("VLAN 3003");
+      const res = await confirm(p);
+      expect(res.statusCode, res.body).toBe(201);
+      expect(await run(res.json().id)).toBe("succeeded");
+      expect(olt.sent).toContain("onu service 1 vlan 3003 lan 1");
+      const onu = (await t.db.query("select id, service_vlan from onus where serial = 'SYNT00000V01' and removed_at is null")).rows[0];
+      expect(onu.service_vlan).toBe(3003);
+      expect((await app.inject({ method: "GET", url: `/api/v1/onus/onu_${onu.id}`, headers: { cookie: viewer.cookie } })).json().serviceVlan).toBe(3003);
+      const rm = await previewRemove(admin, `onu_${onu.id}`);
+      expect(rm.vlan).toBe(3003);
+      const del = await post("/operations", admin, { previewToken: rm.previewToken, confirmSerial: "SYNT00000V01" }, { "idempotency-key": key() });
+      expect(del.statusCode, del.body).toBe(201);
+      expect(del.json().recovery.settings.join(" ")).toContain("VLAN 3003");
+      expect((await opRow(del.json().id)).vlan).toBe(3003);
+    });
+
+    it("a coringa 1001 é aceita em qualquer PON e é a VLAN aplicada", async () => {
+      const p = await preview(await discover("SYNT00000V02"), 1001);
+      expect(p).toMatchObject({ vlan: 1001, blockedReason: null });
+      const res = await confirm(p);
+      expect(res.statusCode, res.body).toBe(201);
+      expect(await run(res.json().id)).toBe("succeeded");
+      expect(olt.services.get(1)).toBe(1001);
+      expect((await t.db.query("select service_vlan from onus where serial = 'SYNT00000V02'")).rows[0].service_vlan).toBe(1001);
+    });
+
+    it("VLAN de outra porta ou fora do cadastro bloqueia a prévia e a confirmação; nada é enfileirado", async () => {
+      const d = await discover("SYNT00000V03");
+      const other = await preview(d, 3004);
+      expect(other.blockedReason).toMatch(/outra porta PON/);
+      expect((await preview(d, 2500)).blockedReason).toMatch(/não está cadastrada/);
+      // Com VLAN cadastrada na porta, a do perfil (100) também não é aceita.
+      expect((await preview(d, 100)).blockedReason).toMatch(/não está cadastrada/);
+      const res = await confirm(other);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("vlan_changed");
+      expect((await t.db.query("select count(*)::int as n from operations where serial = 'SYNT00000V03'")).rows[0].n).toBe(0);
+    });
+
+    it("VLAN retirada do cadastro depois da prévia: a confirmação é recusada", async () => {
+      const p = await preview(await discover("SYNT00000V04"), 1001);
+      await t.db.query("delete from service_vlans where vlan = 1001");
+      const res = await confirm(p);
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe("vlan_changed");
+    });
   });
 
   describe("permissões e liberação", () => {

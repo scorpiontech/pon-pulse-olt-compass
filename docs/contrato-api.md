@@ -41,6 +41,9 @@ tanto para o adaptador de demonstração quanto para o modo real (`src/lib/olt/h
 | GET | `/operations?search&kind&status&page&pageSize` | `Page<Operation>` | visualizador |
 | GET | `/operations/:id` | `Operation` | visualizador |
 | GET | `/system` | `SystemInfo` | visualizador |
+| GET | `/vlans` | `{ items: ServiceVlan[] }` | visualizador |
+| POST | `/vlans` | `ServiceVlan` (corpo `ServiceVlanInput`; 409 `vlan_exists`) | administrador |
+| DELETE | `/vlans/:id` | 204 | administrador |
 
 `GET /system` foi acrescentado ao contrato original para alimentar a tela de Configuração
 (firmware reportado, capacidades, coletores e perfis).
@@ -90,3 +93,15 @@ Erros de `POST /operations`: `400 customer_required`, `400 customer_not_applicab
 `POST /onus/:id/identification` recebe `{ label: string }` (texto de uma linha, até 200 caracteres; espaços externos removidos; vazio limpa). Exige sessão, operador/admin e CSRF. Salva `onus.label`, evento e auditoria, sem enviar comandos à OLT e sem exigir liberação de escrita. ONUs removidas não podem ser editadas. A pesquisa `serial` também encontra `label`, sem distinguir maiúsculas/minúsculas.
 
 A confirmação de provisionamento aceita `label` opcional em `OperationCreateRequest`, guardado em `target.label` e aplicado ao inventário após sucesso. Coletas não sobrescrevem identificação. Remoção não aceita alterar o campo. Nenhuma migração adicional é necessária.
+
+## VLANs de serviço por porta PON
+
+`ServiceVlan` é um cadastro local (PostgreSQL): cada VLAN pertence a uma porta PON ou, com
+`ponId` nulo, é coringa e vale em qualquer PON. Nenhuma rota de `/vlans` fala com a OLT.
+
+No provisionamento, `POST /operations/preview` aceita `vlan` opcional. A regra é a função
+`resolveServiceVlan` do contrato: sem `vlan`, vale a da PON da descoberta; PON sem VLAN
+cadastrada usa a do perfil; um `vlan` informado só é aceito se for da própria PON ou coringa
+(a VLAN de outra PON bloqueia a prévia). A confirmação refaz a conferência e responde
+`409 vlan_changed` se o cadastro mudou. A VLAN aplicada fica em `Onu.serviceVlan` e é a
+usada na conferência e no registro de recuperação do desprovisionamento.

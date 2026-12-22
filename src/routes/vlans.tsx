@@ -78,7 +78,7 @@ function VlansPage() {
       return items.length;
     },
     onSuccess: (n) => {
-      toast.success(`${n} VLAN(s) cadastradas, uma por porta PON.`);
+      toast.success(n === 1 ? "VLAN cadastrada na porta que faltava." : `${n} VLANs cadastradas, uma por porta PON.`);
       setFirst("");
     },
     onError: (e) => toast.error(e.message),
@@ -148,7 +148,7 @@ function VlansPage() {
                   <Input id="vl-first" className="w-32 font-mono" inputMode="numeric" placeholder="3001" value={first} onChange={(e) => setFirst(e.target.value.replace(/\D/g, "").slice(0, 4))} />
                 </div>
                 <Button type="submit" variant="outline" disabled={!sequenceOk || fill.isPending}>
-                  {fill.isPending ? "Cadastrando…" : `Cadastrar nas ${missing.length} portas sem VLAN`}
+                  {fill.isPending ? "Cadastrando…" : missing.length === 1 ? "Cadastrar na porta sem VLAN" : `Cadastrar nas ${missing.length} portas sem VLAN`}
                 </Button>
                 <p className="basis-full text-xs text-muted-foreground">
                   {sequenceOk

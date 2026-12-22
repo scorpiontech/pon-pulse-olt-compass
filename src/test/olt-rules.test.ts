@@ -4,7 +4,7 @@ import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
-import { onuLabelProblem, customerAccessProblem } from "@/lib/olt/types";
+import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, serviceVlanProblem, vlanChoicesFor } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -215,5 +215,49 @@ describe("chave de idempotência", () => {
     } finally {
       Object.defineProperty(crypto, "randomUUID", { value: original, configurable: true });
     }
+  });
+});
+
+describe("VLAN por porta PON", () => {
+  // Rede do usuário: 3001 a 3016 = PON 1 a PON 16; a 1001 é coringa.
+  const pon = (n: number) => `pon_${n}`;
+  const vlans = [...Array.from({ length: 16 }, (_, i) => ({ vlan: 3001 + i, ponId: pon(i + 1) as string | null })), { vlan: 1001, ponId: null }];
+
+  it("cada porta usa a sua VLAN: 3001 na PON 1 até 3016 na PON 16", () => {
+    for (let n = 1; n <= 16; n++) expect(resolveServiceVlan(vlans, pon(n), 100)).toEqual({ vlan: 3000 + n, problem: null });
+  });
+  it("a 1001 é coringa e vale em qualquer PON; a VLAN de outra PON é recusada", () => {
+    for (const n of [1, 7, 16]) expect(resolveServiceVlan(vlans, pon(n), 100, 1001)).toEqual({ vlan: 1001, problem: null });
+    expect(vlanChoicesFor(vlans, pon(5)).map((v) => v.vlan)).toEqual([3005, 1001]);
+    expect(resolveServiceVlan(vlans, pon(1), 100, 3002)).toMatchObject({ vlan: null, problem: expect.stringMatching(/outra porta PON/) });
+    expect(resolveServiceVlan(vlans, pon(1), 100, 2500)).toMatchObject({ vlan: null, problem: expect.stringMatching(/não está cadastrada/) });
+    // Com VLAN cadastrada na PON, nem a VLAN do perfil é aceita no lugar.
+    expect(resolveServiceVlan(vlans, pon(1), 100, 100).vlan).toBeNull();
+  });
+  it("PON sem VLAN cadastrada usa a VLAN do perfil, e a coringa continua valendo", () => {
+    const only = [{ vlan: 1001, ponId: null }];
+    expect(resolveServiceVlan(only, pon(3), 100)).toEqual({ vlan: 100, problem: null });
+    expect(resolveServiceVlan(only, pon(3), 100, 100).vlan).toBe(100);
+    expect(resolveServiceVlan(only, pon(3), 100, 1001).vlan).toBe(1001);
+  });
+  it("cadastro aceita só VLAN de 1 a 4094", () => {
+    expect(serviceVlanProblem({ vlan: 3001, description: "", ponId: "pon_1" })).toBeNull();
+    expect(serviceVlanProblem({ vlan: 1001, description: "Coringa", ponId: null })).toBeNull();
+    for (const vlan of [0, 4095, 30.5, Number.NaN]) expect(serviceVlanProblem({ vlan, description: "", ponId: null })).not.toBeNull();
+  });
+  it("a prévia do provisionamento usa a VLAN da porta, aceita a coringa e bloqueia a de outra porta; só o administrador cadastra", async () => {
+    const api = createDemoApi();
+    const [d] = await api.getDiscoveries();
+    const all = await api.getVlans();
+    const own = all.find((v) => v.ponId === d!.ponId)!;
+    const other = all.find((v) => v.ponId !== null && v.ponId !== d!.ponId)!;
+    const req = { kind: "provision" as const, discoveryId: d!.id, profileId: d!.compatibleProfileIds[0]! };
+    expect((await api.previewOperation(req)).vlan).toBe(own.vlan);
+    expect(await api.previewOperation({ ...req, vlan: 1001 })).toMatchObject({ vlan: 1001, blockedReason: null });
+    expect((await api.previewOperation({ ...req, vlan: other.vlan })).blockedReason).toMatch(/outra porta PON/);
+    await expect(api.createVlan({ vlan: own.vlan, description: "", ponId: null })).rejects.toMatchObject({ code: "vlan_exists" });
+    await api.createSession({ username: "operador", password: "demo" });
+    await expect(api.createVlan({ vlan: 2000, description: "", ponId: null })).rejects.toMatchObject({ status: 403 });
+    await expect(api.deleteVlan(own.id)).rejects.toMatchObject({ status: 403 });
   });
 });

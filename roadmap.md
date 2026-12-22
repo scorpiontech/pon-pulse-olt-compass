@@ -61,3 +61,11 @@
 - [x] `probe.js` não para quando não consegue gravar a captura.
 - [ ] Conferir na VM: a ONU removida sai de Autorizadas, aparece em Descobertas e o alarme "Coleta sem resposta" fecha.
 - [ ] Gravar com `save` na OLT a remoção da op_1 (a etapa 4 não foi executada).
+
+## VLANs por porta PON (0.5.0)
+
+- [x] Provisionamento Bridge e desprovisionamento validados na OLT real (op_2, op_3, op_4).
+- [x] Tela VLANs: VLAN por porta PON e coringas, só administrador altera; preenchimento em sequência.
+- [x] Provisionamento sugere a VLAN da porta, aceita coringa e recusa a de outra porta; VLAN aplicada fica na ONU.
+- [ ] Gerar e conferir o pacote 0.5.0 e o roteiro de atualização da VM.
+- [ ] Conferir na VM: cadastrar 3001-3016 e a coringa 1001, provisionar com um único perfil Bridge.

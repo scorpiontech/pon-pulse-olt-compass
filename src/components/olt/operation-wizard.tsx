@@ -141,7 +141,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
     ...(!ponHasVlan && profile ? [{ vlan: profile.vlan, text: `${profile.vlan} · VLAN do perfil` }] : []),
     ...choices.filter((v) => v.ponId === null && (ponHasVlan || v.vlan !== profile?.vlan)).map((v) => ({ vlan: v.vlan, text: `${v.vlan} · Coringa${v.description ? ` · ${v.description}` : ""}` })),
   ];
-  const vlan = discovery && profile && vlans.data ? (vlanChoice ?? resolveServiceVlan(vlans.data, discovery.ponId, profile.vlan).vlan) : undefined;
+  const vlan = discovery && profile && vlans.data ? (vlanChoice ?? resolveServiceVlan(vlans.data, discovery.ponId, profile.vlan).vlan ?? undefined) : undefined;
 
   const preview = useMutation({
     mutationFn: (req: OperationPreviewRequest) => getApi().previewOperation(req),
@@ -278,8 +278,10 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                       </SelectContent>
                     </Select>
                     {discovery && vlans.data ? (
-                      ponHasVlan ? (
-                        <p className="text-xs text-muted-foreground">Sugerida pela porta PON {discovery.ponLabel}, conforme o cadastro de VLANs.</p>
+                      choices.some((v) => v.vlan === vlan && v.ponId === null) ? (
+                        <p className="text-xs text-muted-foreground">VLAN coringa: vale em qualquer porta PON.</p>
+                      ) : ponHasVlan ? (
+                        <p className="text-xs text-muted-foreground">VLAN da porta PON {discovery.ponLabel}, conforme o cadastro de VLANs.</p>
                       ) : (
                         <p className="text-xs text-warning">A PON {discovery.ponLabel} não tem VLAN cadastrada: vale a VLAN do perfil.</p>
                       )

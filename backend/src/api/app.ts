@@ -627,7 +627,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         await busy(d.serial),
       );
       const target = { ponId: ids.pon(d.pon_id), ponLabel: d.pon_label, onuId: onuNumber ?? 0, serial: d.serial, model: d.model };
-      await store({ target, ponId: d.pon_id, onuNumber: onuNumber ?? 0, discoveryId: d.id, onuRef: null, profileId: pv.profile_id, profileVersion: pv.version, vlan: chosen.vlan });
+      await store({ target, ponId: d.pon_id, onuNumber: onuNumber ?? 0, discoveryId: d.id, onuRef: null, profileId: pv.profile_id, profileVersion: pv.version, vlan: chosen.vlan ?? body.vlan ?? null });
       return {
         previewToken: token,
         expiresAt: expires.toISOString(),
