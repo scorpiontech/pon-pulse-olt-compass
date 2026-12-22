@@ -67,5 +67,5 @@
 - [x] Provisionamento Bridge e desprovisionamento validados na OLT real (op_2, op_3, op_4).
 - [x] Tela VLANs: VLAN por porta PON e coringas, só administrador altera; preenchimento em sequência.
 - [x] Provisionamento sugere a VLAN da porta, aceita coringa e recusa a de outra porta; VLAN aplicada fica na ONU.
-- [ ] Gerar e conferir o pacote 0.5.0 e o roteiro de atualização da VM.
+- [x] Pacote 0.5.0 gerado e conferido (28 testes do painel, 152 da API/worker) e roteiro de atualização da VM.
 - [ ] Conferir na VM: cadastrar 3001-3016 e a coringa 1001, provisionar com um único perfil Bridge.
