@@ -55,5 +55,6 @@ export const q = {
       // Acompanha o progresso por etapa até a operação encerrar.
       refetchInterval: (query) => (query.state.data && query.state.data.finishedAt ? false : 700),
     }),
+  vlans: () => queryOptions({ queryKey: ["vlans"], queryFn: () => getApi().getVlans(), staleTime: 30_000 }),
   system: () => queryOptions({ queryKey: ["system"], queryFn: () => getApi().getSystem(), staleTime: 30_000 }),
 };

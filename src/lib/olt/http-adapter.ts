@@ -69,5 +69,8 @@ export function createHttpApi(base: string): OltApi {
     getOperations: (q) => get("/operations", { ...q }),
     getOperation: (id) => get(`/operations/${encodeURIComponent(id)}`),
     getSystem: () => get("/system"),
+    getVlans: () => list("/vlans"),
+    createVlan: (input) => call("POST", "/vlans", input),
+    deleteVlan: (id) => call<void>("DELETE", `/vlans/${encodeURIComponent(id)}`),
   };
 }

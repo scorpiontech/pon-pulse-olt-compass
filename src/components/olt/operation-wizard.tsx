@@ -12,7 +12,7 @@ import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
 import { q } from "@/lib/olt/queries";
-import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, SERVICE_TYPE_LABEL } from "@/lib/olt/types";
+import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, vlanChoicesFor } from "@/lib/olt/types";
 import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
 
 const KIND_LABEL: Record<OperationKind, string> = { provision: "Provisionar ONU", deprovision: "Desprovisionar ONU" };
@@ -111,6 +111,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
   const qc = useQueryClient();
   const discoveries = useQuery({ ...q.discoveries(), enabled: kind === "provision" });
   const system = useQuery(q.system());
+  const vlans = useQuery({ ...q.vlans(), enabled: kind === "provision" });
   const onu = useQuery({ ...q.onu(onuId ?? ""), enabled: kind === "deprovision" && Boolean(onuId) });
   const [serialSearch, setSerialSearch] = useState("");
   const matches = useQuery({
@@ -118,6 +119,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
     enabled: kind === "deprovision" && !onuId && serialSearch.trim().length >= 3,
   });
   const [profileChoice, setProfileChoice] = useState<string>();
+  const [vlanChoice, setVlanChoice] = useState<number>();
   const [outcome, setOutcome] = useState<DemoOutcome>("success");
   const [confirmSerial, setConfirmSerial] = useState("");
   const [label, setLabel] = useState("");
@@ -130,6 +132,16 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
   const profiles = system.data?.profiles ?? [];
   const usable = profiles.filter((p) => p.homologation === "approved" && discovery && p.models.includes(discovery.model));
   const profileId = profileChoice ?? usable[0]?.id;
+  // VLAN: a da porta PON da descoberta por padrão; as coringas valem em qualquer PON.
+  const profile = profiles.find((pr) => pr.id === profileId);
+  const choices = discovery && vlans.data ? vlanChoicesFor(vlans.data, discovery.ponId) : [];
+  const ponHasVlan = choices.some((v) => v.ponId !== null);
+  const vlanOptions = [
+    ...choices.filter((v) => v.ponId !== null).map((v) => ({ vlan: v.vlan, text: `${v.vlan} · PON ${v.ponLabel}${v.description ? ` · ${v.description}` : ""}` })),
+    ...(!ponHasVlan && profile ? [{ vlan: profile.vlan, text: `${profile.vlan} · VLAN do perfil` }] : []),
+    ...choices.filter((v) => v.ponId === null && (ponHasVlan || v.vlan !== profile?.vlan)).map((v) => ({ vlan: v.vlan, text: `${v.vlan} · Coringa${v.description ? ` · ${v.description}` : ""}` })),
+  ];
+  const vlan = discovery && profile && vlans.data ? (vlanChoice ?? resolveServiceVlan(vlans.data, discovery.ponId, profile.vlan).vlan) : undefined;
 
   const preview = useMutation({
     mutationFn: (req: OperationPreviewRequest) => getApi().previewOperation(req),
@@ -165,7 +177,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
   const request: OperationPreviewRequest | null =
     kind === "provision"
       ? discoveryId && profileId
-        ? { kind, discoveryId, profileId }
+        ? { kind, discoveryId, profileId, ...(vlan !== undefined ? { vlan } : {}) }
         : null
       : onuId
         ? { kind, onuId }
@@ -190,7 +202,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
               list.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhuma descoberta pendente para provisionar.</p>
               ) : (
-                <div className="grid gap-4 md:grid-cols-2">
+                <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
                     <Label htmlFor="wz-discovery">ONU descoberta</Label>
                     <Select
@@ -198,6 +210,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                       onValueChange={(v) => {
                         reset();
                         setProfileChoice(undefined);
+                        setVlanChoice(undefined);
                         setLabel("");
                         onTarget(v);
                       }}
@@ -241,6 +254,35 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                     </Select>
                     {discovery && usable.length === 0 ? (
                       <p className="text-xs text-warning">Nenhum perfil homologado atende o modelo {discovery.model}. A operação fica indisponível.</p>
+                    ) : null}
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wz-vlan">VLAN</Label>
+                    <Select
+                      {...(vlan !== undefined ? { value: String(vlan) } : {})}
+                      disabled={vlan === undefined}
+                      onValueChange={(v) => {
+                        reset();
+                        setVlanChoice(Number(v));
+                      }}
+                    >
+                      <SelectTrigger id="wz-vlan" aria-label="VLAN">
+                        <SelectValue placeholder={discovery ? "Escolha o perfil primeiro" : "Escolha a descoberta primeiro"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {vlanOptions.map((o) => (
+                          <SelectItem key={o.vlan} value={String(o.vlan)}>
+                            {o.text}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {discovery && vlans.data ? (
+                      ponHasVlan ? (
+                        <p className="text-xs text-muted-foreground">Sugerida pela porta PON {discovery.ponLabel}, conforme o cadastro de VLANs.</p>
+                      ) : (
+                        <p className="text-xs text-warning">A PON {discovery.ponLabel} não tem VLAN cadastrada: vale a VLAN do perfil.</p>
+                      )
                     ) : null}
                   </div>
                 </div>

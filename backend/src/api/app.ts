@@ -22,8 +22,9 @@ import type {
   TrafficPoint,
   CustomerAccess,
   ServiceType,
+  ServiceVlan,
 } from "../contract/types.js";
-import { onuLabelProblem, customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../contract/types.js";
+import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../contract/types.js";
 import { iso, tx, type Db } from "../db.js";
 import { initialChecks, planFor } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
@@ -507,10 +508,49 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     return { uplinkId: ids.uplink(id), from: from.toISOString(), to: to.toISOString(), stepSeconds: step, speedBps: u.speed_bps ?? null, source: col?.source ?? "SNMP IF-MIB", points: bucketRates(points, step * 1000) };
   });
 
+  // ---- VLANs de serviço ----
+  // Cadastro local (PostgreSQL): nenhuma rota daqui fala com a OLT nem cria VLAN nela.
+  const vlanView = (r: Row): ServiceVlan => ({ id: ids.vlan(r.id), vlan: r.vlan, description: r.description, ponId: r.pon_id ? ids.pon(r.pon_id) : null, ponLabel: r.pon_label ?? null });
+  async function serviceVlans(c: { query: Db["query"] } = db): Promise<ServiceVlan[]> {
+    const r = await c.query("select v.*, p.label as pon_label from service_vlans v left join pon_ports p on p.id = v.pon_id where v.olt_id = $1 order by (v.pon_id is null), p.number, v.vlan", [oltId]);
+    return r.rows.map(vlanView);
+  }
+  app.get("/api/v1/vlans", read, async (): Promise<{ items: ServiceVlan[] }> => ({ items: await serviceVlans() }));
+
+  app.post("/api/v1/vlans", { preHandler: guard("admin", "cadastrar VLANs") }, async (req, reply) => {
+    const body = z.strictObject({ vlan: z.number(), description: z.string(), ponId: z.string().max(32).nullable() }).parse(req.body);
+    const problem = serviceVlanProblem(body);
+    if (problem) throw new HttpError(400, "invalid_request", problem);
+    let ponId: number | null = null;
+    if (body.ponId !== null) {
+      ponId = parseId("pon", body.ponId);
+      if (ponId === null || !(await db.query("select 1 from pon_ports where id = $1 and olt_id = $2", [ponId, oltId])).rowCount) throw new HttpError(400, "invalid_request", "Porta PON não encontrada.");
+    }
+    let id: number;
+    try {
+      id = (await db.query("insert into service_vlans (olt_id, vlan, description, pon_id) values ($1, $2, $3, $4) returning id", [oltId, body.vlan, body.description.trim(), ponId])).rows[0].id as number;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "23505") throw e;
+      await audit(req, "vlan.create", null, "blocked", { vlan: body.vlan, reason: "duplicate" });
+      throw new HttpError(409, "vlan_exists", `A VLAN ${body.vlan} já está cadastrada. Remova o cadastro atual para vinculá-la a outra porta.`);
+    }
+    await audit(req, "vlan.create", ids.vlan(id), "succeeded", { vlan: body.vlan, ponId: body.ponId });
+    return reply.status(201).send((await serviceVlans()).find((v) => v.id === ids.vlan(id)));
+  });
+
+  app.delete("/api/v1/vlans/:id", { preHandler: guard("admin", "remover VLANs") }, async (req, reply) => {
+    const id = idParam(req, "vln", "VLAN");
+    // Remover o cadastro não mexe nas ONUs já provisionadas: só deixa de oferecer a VLAN.
+    const gone = (await db.query("delete from service_vlans where id = $1 and olt_id = $2 returning vlan", [id, oltId])).rows[0] as Row | undefined;
+    if (!gone) throw notFound("VLAN");
+    await audit(req, "vlan.delete", ids.vlan(id), "succeeded", { vlan: gone.vlan });
+    return reply.status(204).send();
+  });
+
   // ---- Operações ----
   // A API só valida, reserva e enfileira: quem fala com a OLT é o worker.
   const previewBody = z.discriminatedUnion("kind", [
-    z.strictObject({ kind: z.literal("provision"), discoveryId: z.string().max(32), profileId: z.string().max(32) }),
+    z.strictObject({ kind: z.literal("provision"), discoveryId: z.string().max(32), profileId: z.string().max(32), vlan: z.number().int().min(1).max(4094).optional() }),
     z.strictObject({ kind: z.literal("deprovision"), onuId: z.string().max(32) }),
   ]);
   const KIND_LABEL = { provision: "provisionar", deprovision: "desprovisionar" } as const;
@@ -558,11 +598,11 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     const expires = new Date(Date.now() + cfg.PREVIEW_TTL_S * 1000);
     const blocked: (string | null)[] = [hasRole(auth.user.role, minRole(body.kind)) ? null : body.kind === "provision" ? "Seu papel (visualizador) não permite provisionar." : "Desprovisionamento é restrito a administradores.", await writeOff(body.kind)];
     const steps = planFor(body.kind).map(({ key: _key, ...p }) => p);
-    const store = (p: { target: Row; ponId: number; onuNumber: number; discoveryId: number | null; onuRef: number | null; profileId: number | null; profileVersion: number | null }) =>
+    const store = (p: { target: Row; ponId: number; onuNumber: number; discoveryId: number | null; onuRef: number | null; profileId: number | null; profileVersion: number | null; vlan: number | null }) =>
       db.query(
-        `insert into operation_previews (token_hash, user_id, kind, target, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, expires_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [tokenHash(token), auth.user.id, body.kind, JSON.stringify(p.target), p.ponId, p.onuNumber, p.target["serial"], p.discoveryId, p.onuRef, p.profileId, p.profileVersion, expires],
+        `insert into operation_previews (token_hash, user_id, kind, target, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, expires_at, vlan)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [tokenHash(token), auth.user.id, body.kind, JSON.stringify(p.target), p.ponId, p.onuNumber, p.target["serial"], p.discoveryId, p.onuRef, p.profileId, p.profileVersion, expires, p.vlan],
       );
     await db.query("delete from operation_previews where expires_at < now() - interval '1 day'");
     const busy = async (serial: string) =>
@@ -574,7 +614,11 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
       const pv = await latestVersion(parseId("prf", body.profileId) ?? -1);
       if (!pv) throw new HttpError(400, "invalid_profile", "Selecione um perfil existente.");
       const onuNumber = await freeOnuId(d.pon_id);
+      // A VLAN é a da porta PON (ou uma coringa); PON sem VLAN cadastrada usa a do perfil.
+      const chosen = resolveServiceVlan(await serviceVlans(), ids.pon(d.pon_id), pv.vlan, body.vlan);
+      const vlan: number = chosen.vlan ?? body.vlan ?? pv.vlan;
       blocked.push(
+        chosen.problem,
         pv.homologation !== "approved" ? `Perfil não homologado: ${pv.homologation_note || "sem registro de homologação."}` : null,
         await serviceOff(pv.service_type),
         (pv.models as string[]).includes(d.model) ? null : `O perfil não é compatível com o modelo ${d.model}.`,
@@ -583,15 +627,15 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         await busy(d.serial),
       );
       const target = { ponId: ids.pon(d.pon_id), ponLabel: d.pon_label, onuId: onuNumber ?? 0, serial: d.serial, model: d.model };
-      await store({ target, ponId: d.pon_id, onuNumber: onuNumber ?? 0, discoveryId: d.id, onuRef: null, profileId: pv.profile_id, profileVersion: pv.version });
+      await store({ target, ponId: d.pon_id, onuNumber: onuNumber ?? 0, discoveryId: d.id, onuRef: null, profileId: pv.profile_id, profileVersion: pv.version, vlan: chosen.vlan });
       return {
         previewToken: token,
         expiresAt: expires.toISOString(),
         kind: "provision",
         target,
         profile: { id: ids.profile(pv.profile_id), name: pv.name, version: pv.version },
-        vlan: pv.vlan,
-        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, pv.vlan, pv.lan_port)}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
+        vlan,
+        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, vlan, pv.lan_port)}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
         effect: `Autoriza a ONU ${d.serial} em ${d.pon_label} com o ONU-ID ${onuNumber ?? "—"} e aplica o serviço do perfil.`,
         steps,
         warnings: [
@@ -610,15 +654,16 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     blocked.push(o.removed_at ? "A ONU não está mais no inventário." : null, await ponProblem(pon), await busy(o.serial));
     const target = { ponId: ids.pon(o.pon_id), ponLabel: o.pon_label, onuId: o.onu_number, serial: o.serial, model: o.model };
     const pv = o.profile_id ? ((await db.query("select * from profile_versions where profile_id = $1 and version = $2", [o.profile_id, o.profile_version])).rows[0] as Row | undefined) : undefined;
-    await store({ target, ponId: o.pon_id, onuNumber: o.onu_number, discoveryId: null, onuRef: o.id, profileId: o.profile_id ?? null, profileVersion: o.profile_version ?? null });
+    const appliedVlan: number | null = o.service_vlan ?? pv?.vlan ?? null;
+    await store({ target, ponId: o.pon_id, onuNumber: o.onu_number, discoveryId: null, onuRef: o.id, profileId: o.profile_id ?? null, profileVersion: o.profile_version ?? null, vlan: null });
     return {
       previewToken: token,
       expiresAt: expires.toISOString(),
       kind: "deprovision",
       target,
       profile: o.profile_id ? { id: ids.profile(o.profile_id), name: o.profile_name, version: o.profile_version } : null,
-      vlan: pv?.vlan ?? null,
-      services: [o.profile_id ? `Perfil em uso: ${o.profile_name} v${o.profile_version}` : "ONU sem perfil associado no painel", ...(pv ? [`VLAN ${pv.vlan} (${pv.vlan_mode}) na porta LAN ${pv.lan_port}`] : [])],
+      vlan: appliedVlan,
+      services: [o.profile_id ? `Perfil em uso: ${o.profile_name} v${o.profile_version}` : "ONU sem perfil associado no painel", ...(pv ? [`VLAN ${appliedVlan} (${pv.vlan_mode}) na porta LAN ${pv.lan_port}`] : [])],
       effect: `Interrompe o serviço do assinante${o.label ? ` ${o.label}` : ""} e libera o ONU-ID ${o.onu_number} em ${o.pon_label}.`,
       steps,
       warnings: [
@@ -681,6 +726,8 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         let profile: Row | null = null;
         let recovery: Row | null = null;
         let customer: CustomerAccess | null = null;
+        // VLAN que o worker aplica (provisionar) ou confere (desprovisionar); vazio = a do perfil.
+        let vlan: number | null = null;
         const preconditions: string[] = ["Prévia válida, vinculada ao solicitante, ao alvo e à versão do perfil"];
         if (kind === "provision") {
           const d = (await c.query("select * from discoveries where id = $1 and gone_at is null", [pv.discovery_id])).rows[0] as Row | undefined;
@@ -700,6 +747,11 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
           } else if (body.customer) throw new HttpError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
           const off = await serviceOff(latest.service_type);
           if (off) throw new HttpError(409, "write_disabled", off);
+          // O cadastro de VLANs pode ter mudado depois da prévia: a VLAN tem de continuar valendo nesta PON.
+          const chosen = resolveServiceVlan(await serviceVlans(c), ids.pon(pv.pon_id), latest.vlan, pv.vlan);
+          if (chosen.problem !== null) throw new HttpError(409, "vlan_changed", `${chosen.problem} Gere uma nova prévia.`);
+          vlan = chosen.vlan;
+          preconditions.push(`VLAN ${vlan} válida para ${pv.target.ponLabel} no cadastro de VLANs do painel`);
           profile = { id: ids.profile(latest.profile_id), name: latest.name, version: latest.version };
           if (customer) preconditions.push("Acesso do cliente (PPPoE e Wi-Fi) informado na confirmação; as senhas não são guardadas");
           preconditions.push("Descoberta pendente na PON informada", `Perfil ${latest.name} v${latest.version} homologado e compatível com o modelo`, `ONU-ID ${pv.onu_number} reservado sem conflito no painel`);
@@ -710,12 +762,13 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             throw new HttpError(409, "target_changed", "O alvo mudou depois da prévia: serial, PON, ONU-ID ou perfil não conferem mais. Gere uma nova prévia.");
           const applied = o.profile_id ? ((await c.query("select * from profile_versions where profile_id = $1 and version = $2", [o.profile_id, o.profile_version])).rows[0] as Row) : null;
           profile = o.profile_id ? { id: ids.profile(o.profile_id), name: o.profile_name, version: o.profile_version } : null;
+          vlan = o.service_vlan ?? null;
           recovery = {
             recordedAt: new Date().toISOString(),
             profile,
             settings: [
               `Endereço: ${pv.target.ponLabel}, ONU-ID ${o.onu_number}, modelo ${o.model}${o.label ? `, identificação "${o.label}"` : ""}`,
-              ...(applied ? [`Serviço do perfil: ${SERVICE_TYPE_LABEL[(applied.service_type ?? "bridge") as ServiceType]}, VLAN ${applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
+              ...(applied ? [`Serviço do perfil: ${SERVICE_TYPE_LABEL[(applied.service_type ?? "bridge") as ServiceType]}, VLAN ${vlan ?? applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
             ],
           };
           preconditions.push("ONU presente no inventário com o serial informado", "Serial confirmado pelo solicitante", "Perfil aplicado registrado para recuperação");
@@ -723,9 +776,9 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         const id = (
           await c.query(
             `insert into operations (olt_id, kind, status, simulated, target, profile, requested_by_name, requested_by_role, idempotency_key, preconditions,
-                                     user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks, customer)
-             values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) returning id`,
-            [oltId, kind, JSON.stringify({ ...pv.target, ...(body.label !== undefined ? { label: body.label } : {}) }), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind)), customer ? JSON.stringify(customer) : null],
+                                     user_id, pon_id, onu_number, serial, discovery_id, onu_ref, profile_id, profile_version, preview_hash, recovery, checks, customer, vlan)
+             values ($1, $2, 'queued', false, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id`,
+            [oltId, kind, JSON.stringify({ ...pv.target, ...(body.label !== undefined ? { label: body.label } : {}) }), JSON.stringify(profile), auth.user.name, auth.user.role, key, JSON.stringify(preconditions), auth.user.id, pv.pon_id, pv.onu_number, pv.serial, pv.discovery_id, pv.onu_ref, pv.profile_id, pv.profile_version, hash, recovery ? JSON.stringify(recovery) : null, JSON.stringify(initialChecks(kind)), customer ? JSON.stringify(customer) : null, vlan],
           )
         ).rows[0].id as number;
         for (const [i, st] of planFor(kind).entries())

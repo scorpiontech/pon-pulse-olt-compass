@@ -16,6 +16,7 @@ import type {
   Profile,
   Quality,
   Role,
+  ServiceVlan,
 } from "../types";
 
 /** Dados 100% sintéticos: seriais, modelos e leituras não representam equipamentos reais. */
@@ -118,6 +119,7 @@ export interface DemoState {
   discoveries: Discovery[];
   alarms: Alarm[];
   profiles: Profile[];
+  vlans: ServiceVlan[];
   operations: OpRecord[];
   previews: Map<string, PreviewRecord>;
   idempotency: Map<string, string>;
@@ -273,6 +275,7 @@ export function makeOnu(
     profileId: profile.id,
     profileName: profile.name,
     profileVersion: profile.version,
+    serviceVlan: 3000 + pon.number,
     rxOnuDbm: rxOnuM,
     rxOltDbm: rxOltM,
     txOnuDbm: txM,
@@ -490,6 +493,7 @@ export function buildDemoState(now: number = Date.now()): DemoState {
     discoveries: [],
     alarms: [],
     profiles,
+    vlans: [],
     operations: [],
     previews: new Map(),
     idempotency: new Map(),
@@ -512,6 +516,8 @@ export function buildDemoState(now: number = Date.now()): DemoState {
       moduleTx: round1(3 + r() * 2.5),
     };
     s.pons.push(pon);
+    // Uma VLAN por porta PON; a coringa (sem PON) é acrescentada depois do laço.
+    s.vlans.push({ id: `vln_${pad(n, 2)}`, vlan: 3000 + n, description: `Clientes da PON ${n}`, ponId: pon.id, ponLabel: pon.label });
     // PON 16 é uma porta verificada e vazia: zero real, não falha de coleta.
     const count = n === 16 ? 0 : 16 + Math.floor(r() * 30);
     for (let i = 1; i <= count; i++) {
@@ -659,5 +665,6 @@ export function buildDemoState(now: number = Date.now()): DemoState {
   finishedOp(s, now, 9 * 60, "deprovision", "succeeded", sample[75] as Onu, admin);
   finishedOp(s, now, 5 * 60, "provision", "needs_review", sample[120] as Onu, oper);
   finishedOp(s, now, 95, "provision", "succeeded", sample[200] as Onu, admin);
+  s.vlans.push({ id: "vln_17", vlan: 1001, description: "Coringa: equipamento novo ou resetado", ponId: null, ponLabel: null });
   return s;
 }

@@ -97,6 +97,8 @@ export interface Onu {
   profileId: string | null;
   profileName: string | null;
   profileVersion: number | null;
+  /** VLAN aplicada no provisionamento pelo painel; null quando não foi registrada (vale a do perfil). */
+  serviceVlan: number | null;
   /** RX medido na ONU (sinal de descida). */
   rxOnuDbm: Metric<number>;
   /** RX medido na OLT para esta ONU (sinal de subida). */
@@ -185,6 +187,52 @@ export function serviceSummary(type: ServiceType, vlan: number, lanPort: number)
   if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT`;
   if (type === "router") return `PPPoE na VLAN ${vlan} e Wi-Fi 2,4 e 5 GHz configurados pela OLT`;
   return `VLAN ${vlan} sem tag na porta LAN ${lanPort} (PPPoE no roteador do cliente)`;
+}
+
+// ---- VLANs de serviço ----
+/**
+ * VLAN de serviço cadastrada no painel. Cada uma pertence a uma porta PON ou, com `ponId` null,
+ * é coringa: vale em qualquer PON (equipamento novo ou resetado). Cadastro local, sem escrita na OLT.
+ */
+export interface ServiceVlan {
+  id: string;
+  vlan: number;
+  description: string;
+  ponId: string | null;
+  ponLabel: string | null;
+}
+export interface ServiceVlanInput {
+  vlan: number;
+  description: string;
+  /** null = coringa. */
+  ponId: string | null;
+}
+/** Primeiro problema no cadastro de uma VLAN, ou null. */
+export function serviceVlanProblem(input: Partial<Record<keyof ServiceVlanInput, unknown>> | null | undefined): string | null {
+  const v = input?.vlan;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 4094) return "Informe uma VLAN entre 1 e 4094.";
+  const d = input?.description;
+  if (typeof d !== "string" || d.trim().length > 80 || /[\x00-\x1f\x7f]/.test(d)) return "A descrição deve ter uma linha de até 80 caracteres.";
+  if (input?.ponId !== null && typeof input?.ponId !== "string") return "Escolha a porta PON ou marque a VLAN como coringa.";
+  return null;
+}
+type VlanRef = Pick<ServiceVlan, "vlan" | "ponId">;
+/** VLANs que um provisionamento na PON pode usar: primeiro as da própria PON, depois as coringas. */
+export function vlanChoicesFor<T extends VlanRef>(vlans: readonly T[], ponId: string): T[] {
+  const byVlan = (a: T, b: T) => a.vlan - b.vlan;
+  return [...vlans.filter((v) => v.ponId === ponId).sort(byVlan), ...vlans.filter((v) => v.ponId === null).sort(byVlan)];
+}
+/**
+ * VLAN de um provisionamento. Sem pedido, vale a da PON; PON sem VLAN cadastrada usa a do perfil.
+ * Um pedido só é aceito se a VLAN for da própria PON ou coringa — nunca a de outra PON.
+ */
+export function resolveServiceVlan(vlans: readonly VlanRef[], ponId: string, profileVlan: number, requested?: number | null): { vlan: number; problem: null } | { vlan: null; problem: string } {
+  const choices = vlanChoicesFor(vlans, ponId);
+  const own = choices.filter((v) => v.ponId === ponId);
+  if (requested === undefined || requested === null) return { vlan: own[0]?.vlan ?? profileVlan, problem: null };
+  if (choices.some((v) => v.vlan === requested) || (own.length === 0 && requested === profileVlan)) return { vlan: requested, problem: null };
+  const other = vlans.find((v) => v.vlan === requested);
+  return { vlan: null, problem: other ? `A VLAN ${requested} está cadastrada para outra porta PON.` : `A VLAN ${requested} não está cadastrada para esta PON nem como coringa.` };
 }
 
 export interface Profile {
@@ -336,6 +384,8 @@ export interface OperationPreviewRequest {
   /** provision */
   discoveryId?: string;
   profileId?: string;
+  /** provision: VLAN escolhida entre as da PON e as coringas; sem ela vale a VLAN da PON. */
+  vlan?: number;
   /** deprovision */
   onuId?: string;
 }
@@ -347,7 +397,7 @@ export interface OperationPreview {
   kind: OperationKind;
   target: OperationTarget;
   profile: { id: string; name: string; version: number } | null;
-  /** VLAN do serviço que o perfil aplica; null quando não há perfil associado. */
+  /** VLAN do serviço: a da PON (ou coringa) escolhida no provisionamento, ou a do perfil; null sem perfil associado. */
   vlan: number | null;
   services: string[];
   effect: string;

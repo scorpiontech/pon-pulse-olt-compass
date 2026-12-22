@@ -17,6 +17,8 @@ import type {
   OpticsRefreshResult,
   Page,
   PonPort,
+  ServiceVlan,
+  ServiceVlanInput,
   Session,
   SystemInfo,
   TrafficHistory,
@@ -48,6 +50,10 @@ export interface OltApi {
   getOperations(query: OperationQuery): Promise<Page<Operation>>;
   getOperation(id: string): Promise<Operation>;
   getSystem(): Promise<SystemInfo>;
+  /** Cadastro local de VLANs por porta PON; não escreve na OLT. */
+  getVlans(): Promise<ServiceVlan[]>;
+  createVlan(input: ServiceVlanInput): Promise<ServiceVlan>;
+  deleteVlan(id: string): Promise<void>;
   /** Só existe no modo demonstração. */
   setDemoOutcome?(outcome: DemoOutcome): void;
 }

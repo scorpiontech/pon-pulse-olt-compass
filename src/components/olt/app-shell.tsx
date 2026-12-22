@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, FlaskConical, LayoutDashboard, ListChecks, LogOut, Router, Settings } from "lucide-react";
+import { Bell, FlaskConical, LayoutDashboard, ListChecks, LogOut, Network, Router, Settings } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LoginScreen } from "@/components/olt/login";
@@ -19,6 +19,7 @@ const NAV = [
   { to: "/onus", label: "ONUs", icon: Router },
   { to: "/alarmes", label: "Alarmes", icon: Bell },
   { to: "/operacoes", label: "Operações", icon: ListChecks },
+  { to: "/vlans", label: "VLANs", icon: Network },
   { to: "/configuracao", label: "Configuração", icon: Settings },
 ] as const;
 

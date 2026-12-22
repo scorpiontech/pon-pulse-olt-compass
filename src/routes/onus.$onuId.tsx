@@ -179,7 +179,7 @@ function Detail({ onu }: { onu: OnuDetail }) {
             </Field>
             <Field label="Autenticação">{onu.profile?.authMode ?? "—"}</Field>
             <Field label="Serviço">
-              {onu.profile ? `VLAN ${onu.profile.vlan} (${onu.profile.vlanMode}), LAN ${onu.profile.lanPort}` : "—"}
+              {onu.profile ? `VLAN ${onu.serviceVlan ?? onu.profile.vlan} (${onu.profile.vlanMode}), LAN ${onu.profile.lanPort}` : "—"}
             </Field>
             <Field label="Inventariada em">
               <span className="font-mono text-xs">{fmtDateTime(onu.authorizedAt)}</span>

@@ -26,6 +26,7 @@ export const ids = {
   alarm: (n: number) => `alm_${n}`,
   discovery: (n: number) => `dsc_${n}`,
   profile: (n: number) => `prf_${n}`,
+  vlan: (n: number) => `vln_${n}`,
   operation: (n: number) => `op_${n}`,
 };
 export function parseId(prefix: string, value: string): number | null {
@@ -120,6 +121,7 @@ export function onuView(r: Row, ctx: Ctx): Onu {
     profileId: r.profile_id ? ids.profile(r.profile_id) : null,
     profileName: r.profile_name ?? null,
     profileVersion: r.profile_version ?? null,
+    serviceVlan: r.service_vlan ?? null,
     rxOnuDbm: rxOnu,
     rxOltDbm: rxOlt,
     txOnuDbm: txOnu,

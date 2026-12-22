@@ -17,7 +17,7 @@ import type {
   Session,
   Uplink,
 } from "../types";
-import { onuLabelProblem, customerAccessProblem, SERVICE_TYPE_LABEL, serviceSummary } from "../types";
+import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../types";
 import {
   buildDemoState,
   iso,
@@ -481,16 +481,20 @@ export function createDemoApi(seedNow?: number): OltApi {
         else if (!profile.models.includes(d.model))
           blocked = `O perfil não é compatível com o modelo ${d.model}.`;
         else if (pon.staleSince !== null) blocked = "A PON está sem coleta; o alvo não pode ser relido.";
+        // A VLAN é a da porta PON (ou uma coringa); PON sem VLAN cadastrada usa a do perfil.
+        const chosen = resolveServiceVlan(s.vlans, d.ponId, profile.vlan, req.vlan);
+        blocked ??= chosen.problem;
+        const vlan = chosen.vlan ?? req.vlan ?? profile.vlan;
         const preview = {
           previewToken: token,
           expiresAt: iso(expiresAt),
           kind: "provision" as const,
           target: { ponId: d.ponId, ponLabel: d.ponLabel, onuId, serial: d.serial, model: d.model },
           profile: { id: profile.id, name: profile.name, version: profile.version },
-          vlan: profile.vlan,
+          vlan,
           services: [
             `Autenticação: ${profile.authMode}`,
-            `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, profile.vlan, profile.lanPort)}`,
+            `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, vlan, profile.lanPort)}`,
             profile.lineProfile ? `Line profile ${profile.lineProfile}` : "Sem line profile",
           ],
           effect: `Autoriza a ONU ${d.serial} em ${d.ponLabel} com o ONU-ID ${onuId} e aplica o serviço do perfil.`,
@@ -520,7 +524,7 @@ export function createDemoApi(seedNow?: number): OltApi {
         kind: "deprovision" as const,
         target: { ponId: o.ponId, ponLabel: o.ponLabel, onuId: o.onuId, serial: o.serial, model: o.model },
         profile: { id: profile.id, name: profile.name, version: profile.version },
-        vlan: profile.vlan,
+        vlan: o.serviceVlan ?? profile.vlan,
         services: [`Perfil em uso: ${o.profileName} v${o.profileVersion}`],
         effect: `Interrompe o serviço do assinante ${o.label} e libera o ONU-ID ${o.onuId} em ${o.ponLabel}.`,
         steps: planFor("deprovision", pon, o.serial, o.model, o.onuId).map(({ okDetail: _ok, ...p }) => p),
@@ -591,6 +595,7 @@ export function createDemoApi(seedNow?: number): OltApi {
                 s.discoveries = s.discoveries.filter((d) => d.id !== pr.discoveryId);
                 const added = makeOnu(s, pon, p.target.onuId, p.target.serial, p.target.model, "online", profile, Date.now(), rng(now));
                 added.label = req.label?.trim() ?? "";
+                added.serviceVlan = p.vlan;
                 s.onus.push(added);
               }
             : () => {
@@ -647,6 +652,35 @@ export function createDemoApi(seedNow?: number): OltApi {
       const rec = st().operations.find((r) => r.op.id === id);
       if (!rec) throw new ApiError(404, "not_found", "Operação não encontrada.");
       return viewOp(rec, Date.now());
+    },
+
+    async getVlans() {
+      await wait();
+      const pons = st().pons;
+      const order = (v: { ponId: string | null }) => pons.find((p) => p.id === v.ponId)?.number ?? 99;
+      return [...st().vlans].sort((a, b) => order(a) - order(b) || a.vlan - b.vlan);
+    },
+
+    async createVlan(input) {
+      await wait();
+      requireRole(["admin"], "cadastrar VLANs");
+      const s = st();
+      const problem = serviceVlanProblem(input);
+      if (problem) throw new ApiError(400, "invalid_request", problem);
+      const pon = input.ponId === null ? null : s.pons.find((p) => p.id === input.ponId);
+      if (pon === undefined) throw new ApiError(400, "invalid_request", "Porta PON não encontrada.");
+      if (s.vlans.some((v) => v.vlan === input.vlan)) throw new ApiError(409, "vlan_exists", `A VLAN ${input.vlan} já está cadastrada. Remova o cadastro atual para vinculá-la a outra porta.`);
+      const created = { id: `vln_${Date.now().toString(36)}_${input.vlan}`, vlan: input.vlan, description: input.description.trim(), ponId: pon?.id ?? null, ponLabel: pon?.label ?? null };
+      s.vlans.push(created);
+      return created;
+    },
+
+    async deleteVlan(id) {
+      await wait();
+      requireRole(["admin"], "remover VLANs");
+      const s = st();
+      if (!s.vlans.some((v) => v.id === id)) throw new ApiError(404, "not_found", "VLAN não encontrada.");
+      s.vlans = s.vlans.filter((v) => v.id !== id);
     },
 
     async getSystem() {
