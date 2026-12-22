@@ -37,9 +37,13 @@ const WRITE_ENV = {
 };
 // Tipos de serviço opcionais (também sintéticos).
 const ROUTER_ENV = {
-  OLT_WRITE_SERVICE_ROUTER: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};exit",
+  OLT_WRITE_SERVICE_ROUTER: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};onu wifi5g {onu} ssid {wifi_ssid} key {wifi_password};exit",
   OLT_READ_SERVICE_ROUTER: "show onu wan {pon} {onu}",
   OLT_READ_SERVICE_ROUTER_EXPECT: "^onu {onu} pppoe {pppoe_user}$",
+};
+// Mesma ONT com rádio só de 2,4 GHz: a sequência não leva o comando do 5 GHz.
+const ROUTER_2G_ENV = {
+  OLT_WRITE_SERVICE_ROUTER_2G: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};exit",
 };
 const VEIP_ENV = {
   OLT_WRITE_SERVICE_VEIP: "interface pon {frame}/{slot}/{pon};onu veip {onu} vlan {vlan};exit",
@@ -57,6 +61,8 @@ class FakeOlt implements CommandRunner {
   wan = new Map<number, string>();
   veip = new Map<number, number>();
   saved = true;
+  /** Texto a mais na leitura do serviço (ex.: linhas de Wi-Fi e PPPoE de uma ONT roteada). */
+  serviceNote = "";
   firmware = "RP1300-IB";
   /** Resposta completa de show version, quando o teste precisa do formato por placa. */
   versionText: string | null = null;
@@ -110,14 +116,14 @@ class FakeOlt implements CommandRunner {
       this.wan.set(Number(m[1]), m[2] as string);
       return "";
     }
-    if (/^onu wifi \d+ ssid \S+ key \S+$/.test(c)) return "";
+    if (/^onu wifi(?:5g)? \d+ ssid \S+ key \S+$/.test(c)) return "";
     if ((m = /^show onu wan 3 (\d+)$/.exec(c))) return this.wan.has(Number(m[1])) ? `onu ${m[1]} pppoe ${this.wan.get(Number(m[1]))}` : "no wan configured";
     if ((m = /^onu veip (\d+) vlan (\d+)$/.exec(c))) {
       this.veip.set(Number(m[1]), Number(m[2]));
       return "";
     }
     if ((m = /^show onu veip 3 (\d+)$/.exec(c))) return this.veip.has(Number(m[1])) ? `onu ${m[1]} veip ${this.veip.get(Number(m[1]))}` : "no veip configured";
-    if ((m = /^show onu service 3 (\d+)$/.exec(c))) return this.services.has(Number(m[1])) ? `onu ${m[1]} vlan ${this.services.get(Number(m[1]))}` : "no service configured";
+    if ((m = /^show onu service 3 (\d+)$/.exec(c))) return this.services.has(Number(m[1])) ? `onu ${m[1]} vlan ${this.services.get(Number(m[1]))}${this.serviceNote}` : "no service configured";
     if ((m = /^no onu service 3 (\d+)$/.exec(c))) {
       this.services.delete(Number(m[1]));
       return "";
@@ -184,12 +190,24 @@ describe("sequências e liberação de escrita", () => {
     expect(base.find((c) => c.id === "service_router")?.state).toBe("disabled");
     expect(base.find((c) => c.id === "service_veip")?.state).toBe("disabled");
     const all = capabilitiesFor(workerCfg({ ...ROUTER_ENV, ...VEIP_ENV }));
-    expect(all.filter((c) => c.id.startsWith("service_")).every((c) => c.state === "verified")).toBe(true);
+    expect(["service_bridge", "service_veip", "service_router"].map((id) => all.find((c) => c.id === id)?.state)).toEqual(["verified", "verified", "verified"]);
     // Provisionamento desligado: nenhum tipo de serviço fica liberado.
     expect(capabilitiesFor(workerCfg({ ...ROUTER_ENV, CAP_PROVISION: "false" })).filter((c) => c.id.startsWith("service_")).every((c) => c.state === "disabled")).toBe(true);
     expect(() => workerCfg({ ...ROUTER_ENV, OLT_READ_SERVICE_ROUTER_EXPECT: "" })).toThrow(/OLT_READ_SERVICE_ROUTER_EXPECT/);
     expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: "onu wan-cfg {onu} vlan {vlan}" })).toThrow(/\{pppoe_user\}/);
     expect(() => workerCfg({ ...VEIP_ENV, OLT_WRITE_SERVICE_VEIP: "onu veip all" })).toThrow(/\{onu\}/);
+  });
+  it("ONT roteada: cada rádio Wi-Fi tem a sua sequência e só o que está configurado fica liberado", () => {
+    const state = (over: Record<string, string>) => Object.fromEntries(capabilitiesFor(workerCfg(over)).filter((c) => c.id.startsWith("service_router")).map((c) => [c.id, c.state]));
+    expect(state({ ...ROUTER_ENV })).toEqual({ service_router: "verified", service_router_wifi5: "disabled", service_router_2g: "disabled" });
+    // Só a banda única configurada (a leitura é a mesma): o Wi-Fi 6 de duas bandas continua bloqueado.
+    const only2g = { ...ROUTER_ENV, ...ROUTER_2G_ENV, OLT_WRITE_SERVICE_ROUTER: "" };
+    expect(state(only2g)).toEqual({ service_router: "disabled", service_router_wifi5: "disabled", service_router_2g: "verified" });
+    expect(state({ ...ROUTER_ENV, ...ROUTER_2G_ENV, OLT_WRITE_SERVICE_ROUTER_WIFI5: ROUTER_ENV.OLT_WRITE_SERVICE_ROUTER })).toEqual({ service_router: "verified", service_router_wifi5: "verified", service_router_2g: "verified" });
+    // Leitura sem nenhuma sequência de escrita, ou sequência sem o login do cliente, não liga.
+    expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: "" })).toThrow(/OLT_WRITE_SERVICE_ROUTER ou OLT_WRITE_SERVICE_ROUTER_WIFI5 ou OLT_WRITE_SERVICE_ROUTER_2G/);
+    expect(() => workerCfg({ ...only2g, OLT_WRITE_SERVICE_ROUTER_2G: "onu wan-cfg {onu} vlan {vlan}" })).toThrow(/OLT_WRITE_SERVICE_ROUTER_2G precisa conter \{pppoe_user\}/);
+    expect(() => workerCfg({ ...ROUTER_2G_ENV })).toThrow(/OLT_READ_SERVICE_ROUTER/);
   });
   it("'no whitelist phy-id' sem o serial é recusado: nesta CLI ele apaga todas as ONUs da PON", () => {
     expect(() => workerCfg({ OLT_WRITE_DEAUTHORIZE: "interface pon 1/1/{pon};no whitelist phy-id;no whitelist {onu};exit" })).toThrow(/todas as ONUs/);
@@ -715,6 +733,7 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
 
     describe("ONT com PPPoE e Wi-Fi pela OLT e ONT de outro fabricante", () => {
       let routerProfile: number;
+      let router2gProfile: number;
       let veipProfile: number;
       const SECRETS = [CUSTOMER.pppoePassword, CUSTOMER.wifiPassword];
       const previewWith = async (profile: number, serial: string) => (await post("/operations/preview", operator, { kind: "provision", discoveryId: await discover(serial), profileId: `prf_${profile}` })).json();
@@ -728,6 +747,38 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
           if (type === "router") routerProfile = id;
           else veipProfile = id;
         }
+        router2gProfile = (await t.db.query("insert into profiles (name) values ('Roteador banda única') returning id")).rows[0].id as number;
+        await t.db.query(
+          "insert into profile_versions (profile_id, version, models, auth_mode, vlan_mode, vlan, lan_port, homologation, homologation_note, thresholds, service_type, wifi_radio) values ($1, 1, '{ONU-B1}', 'Whitelist física (PHY-ID)', 'tag', 2003, 1, 'approved', 'teste sintético', '{}', 'router', 'single_2g')",
+          [router2gProfile],
+        );
+      });
+
+      it("ONT de banda única: bloqueada sem a sequência dela; com ela, a OLT não recebe o comando do 5 GHz", async () => {
+        // Só a sequência de duas bandas configurada: o perfil de banda única não pode usá-la.
+        await enable(ROUTER_ENV);
+        const blocked = await previewWith(router2gProfile, "SYNT00000H01");
+        expect(blocked.blockedReason).toMatch(/banda única.*não tem sequência configurada/);
+        expect((await post("/operations", operator, { previewToken: blocked.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).statusCode).toBe(409);
+
+        const env = { ...ROUTER_ENV, ...ROUTER_2G_ENV };
+        await enable(env);
+        const p = await previewWith(router2gProfile, "SYNT00000H02");
+        expect(p.blockedReason).toBeNull();
+        expect(p.requiresCustomerAccess).toBe(true);
+        expect(p.services.join(" ")).toMatch(/Wi-Fi só em 2,4 GHz/);
+        const op = (await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect(await run(op.id, deps(env))).toBe("succeeded");
+        expect(olt.sent).toContain(`onu wifi ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
+        expect(olt.sent.some((c) => c.startsWith("onu wifi5g"))).toBe(false);
+        expect((await opRow(op.id)).checks.service.state).toBe("confirmed");
+
+        // O perfil de duas bandas, na mesma configuração, continua enviando o 5 GHz.
+        const dual = await previewWith(routerProfile, "SYNT00000H03");
+        expect(dual.services.join(" ")).toMatch(/Wi-Fi 6 em 2,4 e 5 GHz/);
+        const opDual = (await post("/operations", operator, { previewToken: dual.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect(await run(opDual.id, deps(env))).toBe("succeeded");
+        expect(olt.sent).toContain(`onu wifi5g ${opDual.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
       });
 
       it("perfil de um tipo sem sequência configurada fica bloqueado na prévia e na confirmação", async () => {
@@ -765,6 +816,8 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         expect(olt.sent).toContain(`onu wan-cfg ${op.target.onuId} vlan 2003 user ${CUSTOMER.pppoeUser} pass ${CUSTOMER.pppoePassword}`);
         expect(olt.sent).toContain(`onu wifi ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
         expect(olt.wan.get(op.target.onuId)).toBe(CUSTOMER.pppoeUser);
+        // Perfil criado antes da escolha do rádio: continua na sequência de duas bandas.
+        expect(olt.sent).toContain(`onu wifi5g ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
         // ...e nada gravado no banco ou devolvido pela API traz as senhas.
         const row = await opRow(op.id);
         expect(row.customer).toBeNull();
@@ -815,6 +868,26 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         expect(olt.services.size).toBe(0);
         expect((await opRow(op.id)).checks.pppoe.detail).toMatch(/própria ONT/);
       });
+    });
+
+    it("desprovisionamento: a leitura guardada para recuperação não leva a chave do Wi-Fi nem a senha PPPoE", async () => {
+      const onu = await authorized("SYNT00000F09", 14);
+      olt.serviceNote = "\nonu wan-cfg 14 ind 1 mode inter ty r 100 0 nat en qos dis dsp pppoe pro dis cliente@gtech key:mnlnkn null auto\nonu wifi connection 14 serv-no 1 index 1 ssid enable Casa_Teste hide disable authmode wpa2psk encrypt-type aes wpakey Chave$Wifi-99 interval 0\nwan pppoe pwd : mnlnkn";
+      try {
+        const p = await previewRemove(admin, onu);
+        const op = (await post("/operations", admin, { previewToken: p.previewToken, confirmSerial: "SYNT00000F09" }, { "idempotency-key": key() })).json();
+        expect(await run(op.id)).toBe("succeeded");
+        const row = await opRow(op.id);
+        const kept = row.recovery.settings.join(" ");
+        expect(kept).toMatch(/Serviço lido antes da remoção: onu 14 vlan 100/);
+        expect(kept).toMatch(/wpakey \*\*\* interval 0/);
+        expect(kept).toMatch(/key:\*\*\* null/);
+        const all = JSON.stringify([row, await stepsOf(op.id)]) + (await app.inject({ method: "GET", url: `/api/v1/operations/${op.id}`, headers: { cookie: viewer.cookie } })).body;
+        expect(all).not.toContain("Chave$Wifi-99");
+        expect(all).not.toContain("mnlnkn");
+      } finally {
+        olt.serviceNote = "";
+      }
     });
 
     it("desprovisionamento: alvo que mudou de ONU-ID na OLT interrompe antes de qualquer escrita", async () => {

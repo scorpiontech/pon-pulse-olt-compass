@@ -73,3 +73,12 @@
 ## CPU Fiberhome (0.5.1)
 - [x] Escala explícita configurável, sem deduzir pelo valor: divisor 100 para centésimos.
 - [x] Coletor testado com PostgreSQL: 155 testes da API/worker e 28 do painel; pacote e roteiro 0.5.1 gerados.
+
+
+## ONT roteada Fiberhome por rádio Wi-Fi (0.6.0)
+- [x] Perfil `router` com rádio Wi-Fi (Wi-Fi 6, Wi-Fi 5, banda única), uma sequência por rádio e leitura única.
+- [x] Leitura conferida com as respostas reais de 2026-12-22 (HG6145D): `show onu wan-service` + `show onu running-config`.
+- [x] Chave do Wi-Fi e senha PPPoE fora do texto guardado para recuperação.
+- [x] Pacote 0.6.0 gerado e conferido (31 testes do painel, 164 da API/worker) e roteiro de atualização da VM.
+- [ ] Conferir na VM: provisionar a HG6145D pelo painel com o perfil de banda única; PPPoE e Wi-Fi no ar.
+- [ ] Sequência Wi-Fi 5 de duas bandas e ONT de outro fabricante (veip): aguardam ONT de bancada e captura real.

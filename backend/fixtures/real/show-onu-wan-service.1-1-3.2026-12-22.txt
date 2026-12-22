@@ -1,0 +1,28 @@
+-----------------------------------------------
+show wancfg: slot 1  pon 1  onu 3
+-----------------------------------------------
+wan index: 1
+wan mode: INTERNET
+wan connect type: route
+wan vlan: 3001
+wan cos : 0
+nat status: enable
+qos status: disable
+upnp switch: disable
+uactive flag: enable
+wan DSP: pppoe 0
+wan pppoemode: auto
+wan pppoe user: teste@bancada
+wan pppoe pwd : ***
+wan pppoe name:
+vlan mode: transparent
+translate state: disable
+tvlan: 65535
+tcos : 65535
+qinq state: disable
+svlan tpid: 33024
+svlan vid : 65535
+svlan cos : 65535
+bind item: 6
+bind port: fe1 fe2 fe3 fe4 ssid1 ssid5
+-----------------------------------------------

@@ -45,13 +45,17 @@ não existe.
 
 As sequências que o operador já usa à mão no RP1300-IB (autorizar, bridge, ONT de outro
 fabricante, ONT Fiberhome com PPPoE e Wi-Fi, remover e gravar) estão prontas em
-`deploy/env/worker.rp1300-ib.env.example`. As leituras de conferência ainda dependem de
-captura real (`probe.js`), e sem elas nenhuma escrita liga.
+`deploy/env/worker.rp1300-ib.env.example`. A leitura do bridge e a da ONT Fiberhome roteada
+já foram conferidas com respostas reais; a da ONT de outro fabricante ainda depende de
+captura real (`probe.js`), e sem ela esse tipo não liga.
 
 Tipos de serviço: o perfil escolhe a sequência com `profile.js create ... --service
 bridge|veip|router`. `veip` usa `OLT_WRITE_SERVICE_VEIP` e `router` usa
 `OLT_WRITE_SERVICE_ROUTER`, cada um com a sua leitura (`OLT_READ_SERVICE_<TIPO>` +
-`_EXPECT`); um tipo sem os três campos fica bloqueado na prévia. No tipo `router` o painel
+`_EXPECT`); um tipo sem os três campos fica bloqueado na prévia. No tipo `router` o perfil
+também diz o rádio Wi-Fi da ONT (`--wifi wifi6|wifi5|2g`): `wifi5` usa
+`OLT_WRITE_SERVICE_ROUTER_WIFI5` e `2g` (banda única) usa `OLT_WRITE_SERVICE_ROUTER_2G`, com a
+mesma leitura; um rádio sem sequência fica bloqueado. No tipo `router` o painel
 pede usuário e senha PPPoE, nome e senha do Wi-Fi na confirmação: os valores só aceitam
 letras, números e pontuação sem efeito na CLI, as senhas saem como `***` nas etapas e são
 apagadas do banco quando a operação termina.
@@ -113,7 +117,9 @@ Repita 3.1 a 3.5 com uma ONU de bancada de cada tipo que for usar.
 | 3B.1 | Perfil `veip`, ONT de outro fabricante | VLAN entregue; o painel avisa que PPPoE e Wi-Fi ficam na ONT | |
 | 3B.2 | Perfil `router`, ONT Fiberhome Wi-Fi 6 | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
 | 3B.3 | Detalhe da operação e `operation_steps` no banco | Senhas como `***`; `operations.customer` nulo ao final | |
-| 3B.4 | Perfil `router` em ONT de banda única ou Wi-Fi 5 | A OLT recusa o comando; operação para no serviço, autorização listada como aplicada | |
+| 3B.4 | Perfil `router --wifi wifi6` em ONT de banda única | A OLT recusa o 5 GHz (`onu not support 5g wifi`); operação para no serviço, autorização listada como aplicada | |
+| 3B.4a | Perfil `router --wifi 2g`, ONT de banda única (HG6145D) | PPPoE sobe; Wi-Fi 2,4 GHz com o nome e a senha digitados; nenhum comando de 5 GHz enviado | |
+| 3B.4b | Perfil `router --wifi wifi5`, ONT Wi-Fi 5 de duas bandas | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
 | 3B.5 | Senha com espaço ou `;` na confirmação | Recusada antes de criar a operação | |
 
 ## 4. Desprovisionamento

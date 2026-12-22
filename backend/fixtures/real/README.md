@@ -12,6 +12,8 @@ Convenção, lida automaticamente por `test/parsers.test.ts`:
 | `show-whitelist-phy-id.<slot>-<pon>*.txt` | `parseWhitelist` |
 | `show-discovery.<slot>*.txt` | `parseDiscovery` (PON 1) |
 | `show-onu-optical-info*.txt` | `parseOpticalInfo` |
+| `show-onu-running-config*.txt` | texto esperado de `OLT_READ_SERVICE_EXPECT` (Bridge): `true` só na ONU bridge |
+| `show-onu-wan-service.<slot>-<pon>-<onu>*.txt` | texto esperado de `OLT_READ_SERVICE_ROUTER_EXPECT`, junto com a `show-onu-running-config` da mesma ONU e data |
 | `show-port-authentication-mode*.txt` | texto esperado de `OLT_READ_AUTH_MODE_EXPECT` em `deploy/env/worker.rp1300-ib.env.example`, PON a PON |
 
 Para cada `nome.txt`, um `nome.expected.json` opcional traz o resultado esperado, conferido
@@ -19,3 +21,8 @@ Para cada `nome.txt`, um `nome.expected.json` opcional traz o resultado esperado
 Um arquivo `nome.error.txt` (sem `.expected.json`) precisa ser rejeitado com erro de interpretação.
 
 Não versione capturas com seriais, IPs ou nomes de clientes reais.
+
+As duas capturas de 2026-12-22 (ONT HG6145D, ONU 3) foram transcritas dos prints do operador,
+não gravadas pelo `probe`: o usuário PPPoE foi trocado por `teste@bancada` e as senhas por `***`.
+Substitua pelas do `probe` quando houver; ele mascara o usuário PPPoE, que o teste precisa
+ler, então recoloque um usuário de teste na linha `wan pppoe user`.

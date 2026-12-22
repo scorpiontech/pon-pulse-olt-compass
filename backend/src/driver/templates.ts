@@ -1,4 +1,4 @@
-import { CUSTOMER_ACCESS_PATTERNS, type ServiceType } from "../contract/types.js";
+import { CUSTOMER_ACCESS_PATTERNS, DEFAULT_WIFI_RADIO, type ServiceType, type WifiRadio } from "../contract/types.js";
 import { ValidationError } from "./errors.js";
 import { assertSafeCommand } from "./telnet.js";
 
@@ -98,18 +98,35 @@ export interface WriteSettingsInput {
   OLT_READ_SERVICE_VEIP: string;
   OLT_READ_SERVICE_VEIP_EXPECT: string;
   OLT_WRITE_SERVICE_ROUTER: string;
+  OLT_WRITE_SERVICE_ROUTER_WIFI5: string;
+  OLT_WRITE_SERVICE_ROUTER_2G: string;
   OLT_READ_SERVICE_ROUTER: string;
   OLT_READ_SERVICE_ROUTER_EXPECT: string;
 }
 
+/** Sequência de escrita de cada rádio Wi-Fi dos perfis "router"; a leitura é a mesma para os três. */
+export const ROUTER_WRITE_KEYS = {
+  dual_wifi6: "OLT_WRITE_SERVICE_ROUTER",
+  dual_wifi5: "OLT_WRITE_SERVICE_ROUTER_WIFI5",
+  single_2g: "OLT_WRITE_SERVICE_ROUTER_2G",
+} as const satisfies Record<WifiRadio, keyof WriteSettingsInput>;
+
 /** Sequência de escrita, leitura e texto esperado do serviço de cada tipo de perfil. */
-export function serviceTemplates(c: WriteSettingsInput, type: ServiceType): { write: string; read: string; expect: string } {
+export function serviceTemplates(c: WriteSettingsInput, type: ServiceType, radio?: WifiRadio | null): { write: string; read: string; expect: string } {
   if (type === "veip") return { write: c.OLT_WRITE_SERVICE_VEIP, read: c.OLT_READ_SERVICE_VEIP, expect: c.OLT_READ_SERVICE_VEIP_EXPECT };
-  if (type === "router") return { write: c.OLT_WRITE_SERVICE_ROUTER, read: c.OLT_READ_SERVICE_ROUTER, expect: c.OLT_READ_SERVICE_ROUTER_EXPECT };
+  if (type === "router") return { write: c[ROUTER_WRITE_KEYS[radio ?? DEFAULT_WIFI_RADIO]], read: c.OLT_READ_SERVICE_ROUTER, expect: c.OLT_READ_SERVICE_ROUTER_EXPECT };
   return { write: c.OLT_WRITE_SERVICE, read: c.OLT_READ_SERVICE, expect: c.OLT_READ_SERVICE_EXPECT };
 }
 /** Um tipo de serviço só pode ser usado com as três partes preenchidas. */
-export const serviceConfigured = (c: WriteSettingsInput, type: ServiceType): boolean => Object.values(serviceTemplates(c, type)).every((v) => v.trim() !== "");
+export const serviceConfigured = (c: WriteSettingsInput, type: ServiceType, radio?: WifiRadio | null): boolean => Object.values(serviceTemplates(c, type, radio)).every((v) => v.trim() !== "");
+
+/**
+ * Tira de uma resposta da OLT o que é senha do cliente, antes de o texto ser guardado ou exibido:
+ * a chave do Wi-Fi vem em claro em "show onu running-config" e a senha PPPoE vem só embaralhada.
+ */
+export function redactSecrets(text: string): string {
+  return text.replace(/(\bwpakey\s+|\bkey:|pppoe\s+pwd\s*:\s*)\S+/gi, "$1***");
+}
 
 const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil", pppoe_user: "cliente", pppoe_password: "senha-exemplo", wifi_ssid: "rede", wifi_password: "senha-exemplo" };
 
@@ -161,14 +178,23 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
   }
   if (c.CAP_DEPROVISION) need("CAP_DEPROVISION", "OLT_WRITE_DEAUTHORIZE", c.OLT_WRITE_DEAUTHORIZE, ["onu"]);
   // Tipos opcionais: ou ficam vazios (perfis desse tipo são recusados na prévia) ou completos.
-  if (c.CAP_PROVISION)
-    for (const [suffix, type, extra] of [["VEIP", "veip", []], ["ROUTER", "router", ["pppoe_user", "pppoe_password"]]] as const) {
-      const t = serviceTemplates(c, type);
-      if (!Object.values(t).some((v) => v.trim())) continue;
-      need("CAP_PROVISION", `OLT_WRITE_SERVICE_${suffix}`, t.write, ["onu", ...extra]);
-      need("CAP_PROVISION", `OLT_READ_SERVICE_${suffix}`, t.read, ["onu"]);
-      need("CAP_PROVISION", `OLT_READ_SERVICE_${suffix}_EXPECT`, t.expect, [], true);
+  if (c.CAP_PROVISION) {
+    const veip = serviceTemplates(c, "veip");
+    if (Object.values(veip).some((v) => v.trim())) {
+      need("CAP_PROVISION", "OLT_WRITE_SERVICE_VEIP", veip.write, ["onu"]);
+      need("CAP_PROVISION", "OLT_READ_SERVICE_VEIP", veip.read, ["onu"]);
+      need("CAP_PROVISION", "OLT_READ_SERVICE_VEIP_EXPECT", veip.expect, [], true);
     }
+    // "router": uma sequência por rádio Wi-Fi (basta uma delas) e a mesma leitura para todas.
+    const writes = Object.values(ROUTER_WRITE_KEYS).map((key) => [key, c[key]] as const);
+    if ([...writes.map(([, v]) => v), c.OLT_READ_SERVICE_ROUTER, c.OLT_READ_SERVICE_ROUTER_EXPECT].some((v) => v.trim())) {
+      const filled = writes.filter(([, v]) => v.trim());
+      if (filled.length === 0) problems.push(`CAP_PROVISION exige ${writes.map(([k]) => k).join(" ou ")}.`);
+      for (const [key, value] of filled) need("CAP_PROVISION", key, value, ["onu", "pppoe_user", "pppoe_password"]);
+      need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER", c.OLT_READ_SERVICE_ROUTER, ["onu"]);
+      need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER_EXPECT", c.OLT_READ_SERVICE_ROUTER_EXPECT, [], true);
+    }
+  }
   // "no whitelist phy-id" sem o serial apaga todas as ONUs da PON nesta CLI.
   for (const [name, value] of Object.entries(c))
     if (name.startsWith("OLT_WRITE_") && typeof value === "string" && /no\s+whitelist\s+phy-id(?!\s+\{serial\})/i.test(value))

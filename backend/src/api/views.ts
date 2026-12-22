@@ -13,6 +13,7 @@ import type {
   Quality,
   Uplink,
 } from "../contract/types.js";
+import { wifiRadioOf } from "../contract/types.js";
 import { iso } from "../db.js";
 import { initialChecks } from "../operations/plan.js";
 
@@ -189,6 +190,7 @@ export function profileView(versions: Row[]): Profile {
     version: cur.version,
     models: cur.models,
     serviceType: cur.service_type ?? "bridge",
+    wifiRadio: wifiRadioOf(cur.service_type ?? "bridge", cur.wifi_radio),
     authMode: cur.auth_mode,
     vlanMode: cur.vlan_mode,
     vlan: cur.vlan,

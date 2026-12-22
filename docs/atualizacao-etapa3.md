@@ -62,6 +62,8 @@ cd /opt/gtech-olt/backend
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create Residencial --models <MODELO1>,<MODELO2> --vlan <VLAN> --lan 1'
 # Tipo de serviço: --service bridge (padrão), veip (ONT de outro fabricante) ou router (ONT Fiberhome com PPPoE e Wi-Fi pela OLT)
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create "Roteador Fiberhome" --service router --models <TIPO> --vlan <VLAN>'
+# Rádio Wi-Fi da ONT roteada: --wifi wifi6 (2,4 e 5 GHz, padrão), wifi5 (2,4 e 5 GHz sem ax) ou 2g (banda única)
+sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js create "ONT Fiberhome 2.4G" --service router --wifi 2g --models 5506-SFU --vlan <VLAN>'
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js approve Residencial 1 "<data, responsável, firmware, nº do registro>"'
 sudo bash -c 'set -a; . /etc/gtech-olt/api.env; set +a; node dist/tools/profile.js list'
 ```
@@ -173,3 +175,35 @@ Atualize o pacote antes de ativar CPU e reinicie `gtech-olt-worker`. Sem migraç
 nova. Confirme o percentual com a leitura da própria OLT; o print SNMP identifica
 o valor bruto, não comprova sozinho a escala. `sysUpTime.0` é o tempo do agente
 SNMP, não uma comprovação do tempo de atividade do sistema.
+
+
+## ONT roteada Fiberhome: rádio Wi-Fi por perfil (0.6.0)
+
+Há migração nova (`005_wifi_radio.sql`): rode `scripts/migrate.sh` na atualização.
+
+O perfil `router` passa a dizer qual rádio Wi-Fi a ONT tem, e cada rádio usa a sua sequência
+no `worker.env`:
+
+| `profile.js create --wifi` | Rádio | Sequência no `worker.env` |
+|---|---|---|
+| `wifi6` (padrão) | 2,4 e 5 GHz, Wi-Fi 6 | `OLT_WRITE_SERVICE_ROUTER` |
+| `wifi5` | 2,4 e 5 GHz, sem ax | `OLT_WRITE_SERVICE_ROUTER_WIFI5` |
+| `2g` | banda única, só 2,4 GHz | `OLT_WRITE_SERVICE_ROUTER_2G` |
+
+A leitura de conferência é uma só para os três (`OLT_READ_SERVICE_ROUTER` + `_EXPECT`). Um
+perfil cujo rádio não tem sequência preenchida fica bloqueado na prévia; perfis `router` já
+existentes continuam como `wifi6`. Os valores prontos estão em
+`deploy/env/worker.rp1300-ib.env.example`:
+
+- a sequência `2g` e a leitura foram conferidas em 2026-12-22 na HG6145D (tipo `5506-SFU`):
+  `show onu wan-service` mostra modo roteado, VLAN e usuário PPPoE; `show onu running-config`
+  mostra o nome da rede e o rádio de 2,4 GHz ligado;
+- a sequência `wifi6` vem do roteiro do operador e a `wifi5` ainda não foi conferida numa ONT
+  de duas bandas: teste em bancada antes de usar em cliente;
+- o Wi-Fi de 5 GHz não entra na leitura de conferência; fica comprovado só pelo aceite do
+  comando. Numa ONT de banda única a OLT responde `onu not support 5g wifi` e a operação
+  para no serviço, com a autorização já aplicada.
+
+A resposta de `show onu running-config` traz a chave do Wi-Fi em claro e a senha PPPoE
+embaralhada. O texto guardado para recuperação num desprovisionamento sai com `***` no lugar
+das duas. O `probe.js <pon> <onu-id>` passa a capturar também `show onu wan-service`.

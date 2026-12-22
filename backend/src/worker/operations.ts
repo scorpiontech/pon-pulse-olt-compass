@@ -1,9 +1,9 @@
-import type { CustomerAccess, OperationChecks, OperationKind, OperationStatus, ServiceType, StepStatus } from "../contract/types.js";
+import type { CustomerAccess, OperationChecks, OperationKind, OperationStatus, ServiceType, StepStatus, WifiRadio } from "../contract/types.js";
 import { tx, type Db } from "../db.js";
 import { commands, parseVersion, parseWhitelist, parseDiscovery, type OpticalInfo, type WhitelistEntry } from "../driver/an6001.js";
 import { DeviceError, ParseError, TransportError, ValidationError } from "../driver/errors.js";
 import type { CommandRunner } from "../driver/telnet.js";
-import { renderCommands, renderPattern, serviceTemplates, type TemplateVars, type WriteSettingsInput } from "../driver/templates.js";
+import { redactSecrets, renderCommands, renderPattern, serviceTemplates, type TemplateVars, type WriteSettingsInput } from "../driver/templates.js";
 import { PPPOE_NOTE, type StepKey } from "../operations/plan.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -75,7 +75,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   const { db, settings } = deps;
   const op = (
     await db.query(
-      `select o.*, p.number as pon_number, p.label as pon_label, coalesce(o.vlan, pv.vlan) as vlan, pv.lan_port, pv.vlan_mode, pv.line_profile, pv.service_type
+      `select o.*, p.number as pon_number, p.label as pon_label, coalesce(o.vlan, pv.vlan) as vlan, pv.lan_port, pv.vlan_mode, pv.line_profile, pv.service_type, pv.wifi_radio
          from operations o join pon_ports p on p.id = o.pon_id
          left join profile_versions pv on pv.profile_id = o.profile_id and pv.version = o.profile_version
         where o.id = $1 and o.olt_id = $2`,
@@ -105,7 +105,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   const serial = op.serial as string;
   const onuId = op.onu_number as number;
   const hasProfile = Boolean(op.vlan);
-  const service = serviceTemplates(settings, (op.service_type ?? "bridge") as ServiceType);
+  const service = serviceTemplates(settings, (op.service_type ?? "bridge") as ServiceType, op.wifi_radio as WifiRadio | null);
   /** As senhas do cliente nunca entram em texto gravado (etapas, resumo, auditoria). */
   const secrets = customer ? [customer.pppoePassword, customer.wifiPassword].filter((v) => v.length > 0) : [];
   const scrub = (text: string) => secrets.reduce((t, s) => t.split(s).join("***"), text);
@@ -256,7 +256,8 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
         const settingsNow = [`Cadastro na OLT: ${w.bySerial.model}, ONU-ID ${w.bySerial.onuId} em ${op!.pon_label}`];
         try {
           const text = (await serviceText()).trim();
-          if (text) settingsNow.push(`Serviço lido antes da remoção: ${text.replace(/\s+/g, " ").slice(0, 600)}`);
+          // A leitura de uma ONT roteada traz a chave do Wi-Fi e a senha PPPoE: saem antes de gravar.
+          if (text) settingsNow.push(`Serviço lido antes da remoção: ${redactSecrets(text).replace(/\s+/g, " ").slice(0, 600)}`);
         } catch (e) {
           settingsNow.push(`Serviço não lido antes da remoção: ${short(e)}`);
         }

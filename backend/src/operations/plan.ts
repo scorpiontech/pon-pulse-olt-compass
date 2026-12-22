@@ -1,4 +1,4 @@
-import type { OperationChecks, OperationKind, PlannedStep } from "../contract/types.js";
+import { DEFAULT_WIFI_RADIO, type OperationChecks, type OperationKind, type PlannedStep, type ServiceType, type WifiRadio } from "../contract/types.js";
 
 export type StepKey = "precheck" | "authorize" | "verify_auth" | "service" | "verify_service" | "deauthorize" | "verify_removed" | "save" | "verify_persist";
 export interface PlanStep extends PlannedStep {
@@ -33,4 +33,11 @@ export function initialChecks(kind: OperationKind): OperationChecks {
   if (kind === "provision") return { service: waiting, opticalActivation: waiting, pppoe: { state: "not_checked", detail: PPPOE_NOTE } };
   const na = { state: "not_applicable" as const, detail: "Não se aplica à remoção." };
   return { service: waiting, opticalActivation: na, pppoe: na };
+}
+
+/** Identificação da capacidade que libera um tipo de serviço (e, no "router", o rádio Wi-Fi da ONT). */
+export function serviceCapabilityId(type: ServiceType, radio?: WifiRadio | null): string {
+  const r = radio ?? DEFAULT_WIFI_RADIO;
+  if (type !== "router" || r === "dual_wifi6") return `service_${type}`;
+  return r === "dual_wifi5" ? "service_router_wifi5" : "service_router_2g";
 }

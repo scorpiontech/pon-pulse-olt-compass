@@ -75,6 +75,8 @@ separação online/offline tem fonte: com `unsupported`, online e offline não s
 
 Tipos de serviço: `Profile.serviceType` é `bridge` (VLAN na porta LAN), `veip` (ONT de outro
 fabricante: a OLT só entrega a VLAN) ou `router` (ONT Fiberhome com PPPoE e Wi-Fi pela OLT).
+Num perfil `router`, `Profile.wifiRadio` diz o rádio Wi-Fi da ONT (`dual_wifi6`, `dual_wifi5` ou
+`single_2g`, banda única) e escolhe a sequência de Wi-Fi; nos outros tipos é `null`.
 A prévia de um perfil `router` traz `requiresCustomerAccess: true`; a confirmação precisa
 então do campo `customer` (`pppoeUser`, `pppoePassword`, `wifiSsid`, `wifiPassword`, nos
 formatos de `CUSTOMER_ACCESS_PATTERNS`). Esses dados nunca vão na prévia, nunca são

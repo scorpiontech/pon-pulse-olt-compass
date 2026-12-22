@@ -63,6 +63,8 @@ try {
   await capture(`show-authorization.${address.slot}-${pon}`, `show authorization ${address.frame}/${address.slot}/${pon}`, (o) => parseAuthorization(o, address));
   if (onuId !== null) {
     await capture(`show-onu-running-config.${address.slot}-${pon}-${onuId}`, `show onu running-config ${address.frame}/${address.slot}/${pon} ${onuId}`, raw);
+    // Só existe resposta útil numa ONT com WAN pela OLT; noutra ONU a recusa também fica registrada.
+    await capture(`show-onu-wan-service.${address.slot}-${pon}-${onuId}`, `show onu wan-service ${address.frame}/${address.slot}/${pon} ${onuId}`, raw);
     await session.exec(commands.ponContext(cfg.OLT_CLI_PON_CONTEXT, address));
     await capture("show-onu-optical-info", commands.opticalInfo(onuId), parseOpticalInfo);
     await session.exec(commands.exit()).catch(() => undefined);

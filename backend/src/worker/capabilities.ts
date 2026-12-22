@@ -1,7 +1,8 @@
 import type { WorkerConfig } from "../config.js";
-import type { Capability } from "../contract/types.js";
+import { WIFI_RADIO_LABEL, WIFI_RADIOS, type Capability, type ServiceType, type WifiRadio } from "../contract/types.js";
 import type { Db } from "../db.js";
-import { serviceConfigured } from "../driver/templates.js";
+import { ROUTER_WRITE_KEYS, serviceConfigured } from "../driver/templates.js";
+import { serviceCapabilityId } from "../operations/plan.js";
 
 const PENDING = "Aguardando MIB aplicável ou captura real na RP1300-IB que comprove a fonte.";
 const OFF = (flag: string) => `Desligada na configuração do servidor (${flag}). Ligue somente depois de conferir a resposta real do equipamento.`;
@@ -17,10 +18,10 @@ export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
       ? { id, label, kind: "write", state: "verified", source: `Sequência homologada (registro: ${cfg.WRITE_HOMOLOGATION_REF})`, reason: null }
       : blocked(id, label, `${WRITE_OFF} Liberação: ${flag} na configuração local, depois da homologação registrada.`);
   /** Um perfil só provisiona quando o tipo de serviço dele tem sequência, leitura e texto esperado. */
-  const service = (type: "bridge" | "veip" | "router", label: string, key: string): Capability =>
-    cfg.CAP_PROVISION && serviceConfigured(cfg, type)
-      ? { id: `service_${type}`, label, kind: "write", state: "verified", source: `Sequência homologada (registro: ${cfg.WRITE_HOMOLOGATION_REF})`, reason: null }
-      : blocked(`service_${type}`, label, cfg.CAP_PROVISION ? `Sem sequência configurada (${key} e as leituras correspondentes) na configuração local.` : `${WRITE_OFF} Depende de CAP_PROVISION e de ${key}.`);
+  const service = (type: ServiceType, label: string, key: string, radio?: WifiRadio): Capability =>
+    cfg.CAP_PROVISION && serviceConfigured(cfg, type, radio)
+      ? { id: serviceCapabilityId(type, radio), label, kind: "write", state: "verified", source: `Sequência homologada (registro: ${cfg.WRITE_HOMOLOGATION_REF})`, reason: null }
+      : blocked(serviceCapabilityId(type, radio), label, cfg.CAP_PROVISION ? `Sem sequência configurada (${key} e as leituras correspondentes) na configuração local.` : `${WRITE_OFF} Depende de CAP_PROVISION e de ${key}.`);
   return [
     read("uplink", "Tráfego do uplink", cfg.CAP_UPLINK, "SNMP IF-MIB (ifHCInOctets/ifHCOutOctets)", "CAP_UPLINK"),
     read("agent_uptime", "Tempo do agente SNMP", cfg.CAP_AGENT_UPTIME, "SNMP sysUpTime.0", "CAP_AGENT_UPTIME"),
@@ -36,7 +37,7 @@ export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
     write("provision", "Provisionar ONU", cfg.CAP_PROVISION, "CAP_PROVISION"),
     service("bridge", "Serviço: ONU bridge (VLAN na porta LAN)", "OLT_WRITE_SERVICE"),
     service("veip", "Serviço: ONT de outro fabricante (VLAN na VEIP)", "OLT_WRITE_SERVICE_VEIP"),
-    service("router", "Serviço: ONT Fiberhome (PPPoE e Wi-Fi pela OLT)", "OLT_WRITE_SERVICE_ROUTER"),
+    ...WIFI_RADIOS.map((radio) => service("router", `Serviço: ONT Fiberhome, PPPoE e ${WIFI_RADIO_LABEL[radio]} pela OLT`, ROUTER_WRITE_KEYS[radio], radio)),
     write("deprovision", "Desprovisionar ONU", cfg.CAP_DEPROVISION, "CAP_DEPROVISION"),
     blocked("batch", "Operações em lote", "Bloqueadas neste MVP."),
     blocked("global", "Alterações globais de PON, VLAN e uplink", "Bloqueadas neste MVP."),

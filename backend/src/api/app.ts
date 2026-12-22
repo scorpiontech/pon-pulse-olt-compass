@@ -23,10 +23,11 @@ import type {
   CustomerAccess,
   ServiceType,
   ServiceVlan,
+  WifiRadio,
 } from "../contract/types.js";
-import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../contract/types.js";
+import { onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem, wifiRadioOf } from "../contract/types.js";
 import { iso, tx, type Db } from "../db.js";
-import { initialChecks, planFor } from "../operations/plan.js";
+import { initialChecks, planFor, serviceCapabilityId } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
 import { authenticate, csrfMatches, hasRole, login, revoke, toSession, type AuthContext } from "./auth.js";
 import { HttpError, notFound } from "./errors.js";
@@ -565,9 +566,9 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     return `${WRITE_DISABLED} ${c?.reason ?? NOT_REPORTED}`;
   }
   /** Motivo pelo qual o tipo de serviço do perfil não pode ser aplicado, ou null. */
-  async function serviceOff(type: ServiceType): Promise<string | null> {
-    if ((await capabilities()).get(`service_${type}`)?.state === "verified") return null;
-    return `O tipo de serviço deste perfil (${SERVICE_TYPE_LABEL[type]}) não tem sequência configurada no servidor local.`;
+  async function serviceOff(type: ServiceType, radio: WifiRadio | null): Promise<string | null> {
+    if ((await capabilities()).get(serviceCapabilityId(type, radio))?.state === "verified") return null;
+    return `O tipo de serviço deste perfil (${profileServiceLabel({ serviceType: type, wifiRadio: radio })}) não tem sequência configurada no servidor local.`;
   }
   async function ponProblem(pon: Row): Promise<string | null> {
     const interval = (await collectors()).get("inventory")?.interval_s ?? 90;
@@ -620,7 +621,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
       blocked.push(
         chosen.problem,
         pv.homologation !== "approved" ? `Perfil não homologado: ${pv.homologation_note || "sem registro de homologação."}` : null,
-        await serviceOff(pv.service_type),
+        await serviceOff(pv.service_type, pv.wifi_radio ?? null),
         (pv.models as string[]).includes(d.model) ? null : `O perfil não é compatível com o modelo ${d.model}.`,
         await ponProblem(d),
         onuNumber === null ? `Não há ONU-ID livre em ${d.pon_label}.` : null,
@@ -635,7 +636,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         target,
         profile: { id: ids.profile(pv.profile_id), name: pv.name, version: pv.version },
         vlan,
-        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, vlan, pv.lan_port)}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
+        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, vlan, pv.lan_port, wifiRadioOf(pv.service_type, pv.wifi_radio))}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
         effect: `Autoriza a ONU ${d.serial} em ${d.pon_label} com o ONU-ID ${onuNumber ?? "—"} e aplica o serviço do perfil.`,
         steps,
         warnings: [
@@ -745,7 +746,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             if (problem) throw new HttpError(400, "customer_required", problem);
             customer = body.customer as CustomerAccess;
           } else if (body.customer) throw new HttpError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
-          const off = await serviceOff(latest.service_type);
+          const off = await serviceOff(latest.service_type, latest.wifi_radio ?? null);
           if (off) throw new HttpError(409, "write_disabled", off);
           // O cadastro de VLANs pode ter mudado depois da prévia: a VLAN tem de continuar valendo nesta PON.
           const chosen = resolveServiceVlan(await serviceVlans(c), ids.pon(pv.pon_id), latest.vlan, pv.vlan);
@@ -768,7 +769,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             profile,
             settings: [
               `Endereço: ${pv.target.ponLabel}, ONU-ID ${o.onu_number}, modelo ${o.model}${o.label ? `, identificação "${o.label}"` : ""}`,
-              ...(applied ? [`Serviço do perfil: ${SERVICE_TYPE_LABEL[(applied.service_type ?? "bridge") as ServiceType]}, VLAN ${vlan ?? applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
+              ...(applied ? [`Serviço do perfil: ${profileServiceLabel({ serviceType: (applied.service_type ?? "bridge") as ServiceType, wifiRadio: applied.wifi_radio })}, VLAN ${vlan ?? applied.vlan} (${applied.vlan_mode}) na porta LAN ${applied.lan_port}${applied.line_profile ? `, line profile ${applied.line_profile}` : ""}`] : ["Sem perfil associado no painel"]),
             ],
           };
           preconditions.push("ONU presente no inventário com o serial informado", "Serial confirmado pelo solicitante", "Perfil aplicado registrado para recuperação");

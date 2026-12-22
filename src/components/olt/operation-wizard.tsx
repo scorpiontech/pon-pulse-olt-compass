@@ -12,7 +12,7 @@ import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
 import { q } from "@/lib/olt/queries";
-import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, vlanChoicesFor } from "@/lib/olt/types";
+import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, profileServiceLabel, resolveServiceVlan, vlanChoicesFor } from "@/lib/olt/types";
 import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
 
 const KIND_LABEL: Record<OperationKind, string> = { provision: "Provisionar ONU", deprovision: "Desprovisionar ONU" };
@@ -245,7 +245,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                           const why = pr.homologation !== "approved" ? "não homologado" : discovery && !pr.models.includes(discovery.model) ? "modelo incompatível" : null;
                           return (
                             <SelectItem key={pr.id} value={pr.id} disabled={why !== null}>
-                              {pr.name} v{pr.version} · {SERVICE_TYPE_LABEL[pr.serviceType]}
+                              {pr.name} v{pr.version} · {profileServiceLabel(pr)}
                               {why ? ` — ${why}` : ""}
                             </SelectItem>
                           );

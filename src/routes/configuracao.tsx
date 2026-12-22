@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Field, PageHeader, Panel, Pill, QueryState, type Tone } from "@/components/olt/ui";
 import { fmtBps, fmtDateTime } from "@/lib/olt/format";
-import { SERVICE_TYPE_LABEL } from "@/lib/olt/types";
+import { profileServiceLabel } from "@/lib/olt/types";
 import { q } from "@/lib/olt/queries";
 import type { Capability, Collector, SystemInfo } from "@/lib/olt/types";
 
@@ -169,7 +169,7 @@ function ConfigPage() {
                       {p.homologation === "approved" ? <Pill tone="success">Homologado</Pill> : <Pill tone="warning">Homologação pendente</Pill>}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {SERVICE_TYPE_LABEL[p.serviceType]} · Modelos: {p.models.join(", ")} · {p.authMode} · VLAN {p.vlan} ({p.vlanMode}), LAN {p.lanPort}
+                      {profileServiceLabel(p)} · Modelos: {p.models.join(", ")} · {p.authMode} · VLAN {p.vlan} ({p.vlanMode}), LAN {p.lanPort}
                       {p.lineProfile ? ` · ${p.lineProfile}` : ""}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">{p.homologationNote}</p>

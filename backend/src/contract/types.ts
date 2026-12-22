@@ -141,6 +141,31 @@ export interface OpticalThresholds {
  */
 export type ServiceType = "bridge" | "veip" | "router";
 
+/**
+ * Rádio Wi-Fi da ONT nos perfis "router": escolhe a sequência de Wi-Fi que a OLT aceita.
+ *  - dual_wifi6: 2,4 e 5 GHz, padrão Wi-Fi 6 (ax);
+ *  - dual_wifi5: 2,4 e 5 GHz, padrão Wi-Fi 5 (sem ax);
+ *  - single_2g: banda única, só 2,4 GHz (a OLT recusa o 5 GHz neste tipo de ONT).
+ */
+export type WifiRadio = "dual_wifi6" | "dual_wifi5" | "single_2g";
+export const WIFI_RADIOS = ["dual_wifi6", "dual_wifi5", "single_2g"] as const satisfies readonly WifiRadio[];
+/** Perfil "router" criado antes de existir a escolha do rádio. */
+export const DEFAULT_WIFI_RADIO: WifiRadio = "dual_wifi6";
+export const WIFI_RADIO_LABEL: Record<WifiRadio, string> = {
+  dual_wifi6: "Wi-Fi 6 em 2,4 e 5 GHz",
+  dual_wifi5: "Wi-Fi 5 em 2,4 e 5 GHz",
+  single_2g: "Wi-Fi só em 2,4 GHz (banda única)",
+};
+/** Rádio em vigor num perfil: só existe nos perfis "router". */
+export function wifiRadioOf(type: ServiceType, radio: WifiRadio | null | undefined): WifiRadio | null {
+  return type === "router" ? (radio ?? DEFAULT_WIFI_RADIO) : null;
+}
+/** Nome do tipo de serviço do perfil, com o rádio Wi-Fi nos perfis "router". */
+export function profileServiceLabel(p: { serviceType: ServiceType; wifiRadio?: WifiRadio | null }): string {
+  const radio = wifiRadioOf(p.serviceType, p.wifiRadio);
+  return radio ? `${SERVICE_TYPE_LABEL[p.serviceType]} · ${WIFI_RADIO_LABEL[radio]}` : SERVICE_TYPE_LABEL[p.serviceType];
+}
+
 /** Acesso do cliente exigido pelos perfis "router". Enviado só na confirmação; nunca é devolvido. */
 export interface CustomerAccess {
   pppoeUser: string;
@@ -183,9 +208,9 @@ export const SERVICE_TYPE_LABEL: Record<ServiceType, string> = {
   router: "ONT Fiberhome (PPPoE e Wi-Fi pela OLT)",
 };
 /** O que o tipo de serviço aplica na OLT, para a prévia. */
-export function serviceSummary(type: ServiceType, vlan: number, lanPort: number): string {
+export function serviceSummary(type: ServiceType, vlan: number, lanPort: number, wifiRadio?: WifiRadio | null): string {
   if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT`;
-  if (type === "router") return `PPPoE na VLAN ${vlan} e Wi-Fi 2,4 e 5 GHz configurados pela OLT`;
+  if (type === "router") return `PPPoE na VLAN ${vlan} e ${WIFI_RADIO_LABEL[wifiRadio ?? DEFAULT_WIFI_RADIO]} configurados pela OLT`;
   return `VLAN ${vlan} sem tag na porta LAN ${lanPort} (PPPoE no roteador do cliente)`;
 }
 
@@ -241,6 +266,8 @@ export interface Profile {
   version: number;
   models: string[];
   serviceType: ServiceType;
+  /** Rádio Wi-Fi da ONT; null fora dos perfis "router". */
+  wifiRadio: WifiRadio | null;
   authMode: string;
   vlanMode: string;
   vlan: number;

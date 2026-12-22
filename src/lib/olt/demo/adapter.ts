@@ -494,7 +494,7 @@ export function createDemoApi(seedNow?: number): OltApi {
           vlan,
           services: [
             `Autenticação: ${profile.authMode}`,
-            `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, vlan, profile.lanPort)}`,
+            `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, vlan, profile.lanPort, profile.wifiRadio)}`,
             profile.lineProfile ? `Line profile ${profile.lineProfile}` : "Sem line profile",
           ],
           effect: `Autoriza a ONU ${d.serial} em ${d.ponLabel} com o ONU-ID ${onuId} e aplica o serviço do perfil.`,

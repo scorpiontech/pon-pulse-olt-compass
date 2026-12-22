@@ -4,7 +4,7 @@ import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
-import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, serviceVlanProblem, vlanChoicesFor } from "@/lib/olt/types";
+import { onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, serviceSummary, serviceVlanProblem, vlanChoicesFor, wifiRadioOf } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -259,5 +259,30 @@ describe("VLAN por porta PON", () => {
     await api.createSession({ username: "operador", password: "demo" });
     await expect(api.createVlan({ vlan: 2000, description: "", ponId: null })).rejects.toMatchObject({ status: 403 });
     await expect(api.deleteVlan(own.id)).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("rádio Wi-Fi da ONT roteada", () => {
+  it("só o perfil de ONT roteada tem rádio; sem escolha vale o Wi-Fi 6 de duas bandas", () => {
+    expect(wifiRadioOf("router", null)).toBe("dual_wifi6");
+    expect(wifiRadioOf("router", "single_2g")).toBe("single_2g");
+    expect(wifiRadioOf("bridge", "single_2g")).toBeNull();
+    expect(wifiRadioOf("veip", undefined)).toBeNull();
+  });
+  it("a prévia diz quais bandas a OLT configura: banda única não promete 5 GHz", () => {
+    expect(serviceSummary("router", 3001, 1, "single_2g")).toBe("PPPoE na VLAN 3001 e Wi-Fi só em 2,4 GHz (banda única) configurados pela OLT");
+    expect(serviceSummary("router", 3001, 1, "dual_wifi5")).toMatch(/Wi-Fi 5 em 2,4 e 5 GHz/);
+    expect(serviceSummary("router", 3001, 1)).toMatch(/Wi-Fi 6 em 2,4 e 5 GHz/);
+    expect(profileServiceLabel({ serviceType: "router", wifiRadio: "single_2g" })).toMatch(/banda única/);
+    expect(profileServiceLabel({ serviceType: "bridge", wifiRadio: null })).toBe("ONU bridge");
+  });
+  it("demonstração: o perfil de banda única gera prévia só com o Wi-Fi de 2,4 GHz e pede o acesso do cliente", async () => {
+    const api = createDemoApi();
+    const profile = (await api.getSystem()).profiles.find((p) => p.wifiRadio === "single_2g")!;
+    const discovery = (await api.getDiscoveries()).find((d) => profile.models.includes(d.model))!;
+    const p = await api.previewOperation({ kind: "provision", discoveryId: discovery.id, profileId: profile.id });
+    expect(p.requiresCustomerAccess).toBe(true);
+    expect(p.services.join(" ")).toMatch(/Wi-Fi só em 2,4 GHz/);
+    expect(p.services.join(" ")).not.toMatch(/5 GHz/);
   });
 });

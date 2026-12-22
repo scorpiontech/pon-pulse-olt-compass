@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { An6001Driver, commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
-import { renderPattern } from "../src/driver/templates.js";
+import { redactSecrets, renderCommands, renderPattern } from "../src/driver/templates.js";
 
 const dir = (name: string) => path.resolve(import.meta.dirname, "../fixtures", name);
 const synthetic = (file: string) => readFileSync(path.join(dir("synthetic"), file), "utf8");
@@ -223,6 +223,74 @@ describe("lista de não autorizadas no formato real (show discovery <frame>/<slo
 const AUTH_MODE_EXPECT = (/^OLT_READ_AUTH_MODE_EXPECT='(.+)'$/m.exec(readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8")) ?? [])[1] ?? "";
 const BRIDGE_EXPECT = (/^OLT_READ_SERVICE_EXPECT='(.+)'$/m.exec(readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8")) ?? [])[1] ?? "";
 const BRIDGE_VARS = { frame: 1, slot: 1, pon: 1, onu: 1, lan: 1, vlan: 3001 };
+const ENV_EXAMPLE = readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8");
+const envValue = (name: string) => (new RegExp(`^${name}='(.+)'$`, "m").exec(ENV_EXAMPLE) ?? [])[1] ?? "";
+const ROUTER_EXPECT = envValue("OLT_READ_SERVICE_ROUTER_EXPECT");
+const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "Wifi_Teste" };
+/** As duas leituras de OLT_READ_SERVICE_ROUTER, na ordem em que o worker as junta. */
+const routerRead = () => `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${real("show-onu-running-config.1-1-3.2026-12-22.txt")}\n`;
+
+describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22", () => {
+  it("confere modo roteado, VLAN e usuário PPPoE na WAN 1, e o Wi-Fi de 2,4 GHz ligado com o nome da rede", () => {
+    expect(envValue("OLT_READ_SERVICE_ROUTER")).toBe("show onu wan-service {frame}/{slot}/{pon} {onu};show onu running-config {frame}/{slot}/{pon} {onu}");
+    const t = routerRead();
+    const ok = (vars: object = {}, text = t) => renderPattern(ROUTER_EXPECT, { ...ROUTER_VARS, ...vars }).test(text);
+    expect(ok()).toBe(true);
+    expect(ok({}, t.replace(/\n/g, "\r\n"))).toBe(true);
+    // VLAN, usuário ou nome da rede com o mesmo prefixo não aprovam.
+    expect(ok({ vlan: 300 })).toBe(false);
+    expect(ok({ vlan: 3002 })).toBe(false);
+    expect(ok({ pppoe_user: "teste@bancad" })).toBe(false);
+    expect(ok({ pppoe_user: "outro@bancada" })).toBe(false);
+    expect(ok({ wifi_ssid: "Wifi_Test" })).toBe(false);
+    expect(ok({ onu: 2 })).toBe(false);
+    expect(ok({}, t.replace("wan connect type: route", "wan connect type: bridge"))).toBe(false);
+    expect(ok({}, t.replace("serv-no 1 wifi enable", "serv-no 1 wifi disable"))).toBe(false);
+    // Só uma das duas leituras, ou a ONU sem WAN, não aprova.
+    expect(ok({}, real("show-onu-wan-service.1-1-3.2026-12-22.txt"))).toBe(false);
+    expect(ok({}, real("show-onu-running-config.1-1-3.2026-12-22.txt"))).toBe(false);
+    expect(ok({}, "onu(1 1 3) not authed.\nCommand executes failed.")).toBe(false);
+  });
+  it("a VLAN e o usuário têm de estar na WAN de índice 1, não em outra WAN da mesma ONT", () => {
+    const wan = real("show-onu-wan-service.1-1-3.2026-12-22.txt");
+    const second = wan.replace("wan index: 1", "wan index: 2");
+    const first = wan.replace("wan vlan: 3001", "wan vlan: 100");
+    const text = `${first}\n${second}\n${real("show-onu-running-config.1-1-3.2026-12-22.txt")}`;
+    expect(renderPattern(ROUTER_EXPECT, ROUTER_VARS).test(text)).toBe(false);
+    expect(renderPattern(ROUTER_EXPECT, { ...ROUTER_VARS, vlan: 100 }).test(text)).toBe(true);
+  });
+  it("sequências do exemplo: banda única não leva o 5 GHz; as senhas saem mascaradas no texto gravado", () => {
+    const vars = { ...ROUTER_VARS, serial: "SYNT00000001", model: "5506-SFU", lan: 1, pppoe_password: "Pppoe$Segredo-1", wifi_password: "Wifi$Segredo-2" };
+    const seq = (name: string, mask = false) => renderCommands(envValue(name), vars, mask);
+    for (const name of ["OLT_WRITE_SERVICE_ROUTER", "OLT_WRITE_SERVICE_ROUTER_WIFI5", "OLT_WRITE_SERVICE_ROUTER_2G"]) {
+      const cmds = seq(name);
+      expect(cmds[0]).toBe("interface pon 1/1/1");
+      expect(cmds.at(-1)).toBe("exit");
+      expect(cmds[1]).toBe("onu wan-cfg 3 index 1 mode internet type route 3001 0 nat enable qos disable dsp pppoe proxy disable teste@bancada Pppoe$Segredo-1 null auto entries 6 fe1 fe2 fe3 fe4 ssid1 ssid5");
+      // Sem o "wifi attribute" o rádio fica desligado: cada "wifi connection" vem com o seu.
+      for (const n of [1, 2]) expect(cmds.filter((c) => c.startsWith(`onu wifi connection 3 serv-no ${n} `)).length).toBe(cmds.filter((c) => c.startsWith(`onu wifi attribute 3 serv-no ${n} wifi enable `)).length);
+      const masked = seq(name, true).join("\n");
+      expect(masked).not.toContain("Pppoe$Segredo-1");
+      expect(masked).not.toContain("Wifi$Segredo-2");
+    }
+    const count5g = (name: string) => seq(name).filter((c) => c.includes("serv-no 2")).length;
+    expect(count5g("OLT_WRITE_SERVICE_ROUTER_2G")).toBe(0);
+    expect(count5g("OLT_WRITE_SERVICE_ROUTER")).toBe(2);
+    expect(count5g("OLT_WRITE_SERVICE_ROUTER_WIFI5")).toBe(2);
+    expect(seq("OLT_WRITE_SERVICE_ROUTER").join(" ")).toMatch(/802\.11b\/g\/n\/ax .*802\.11a\/n\/ac\/ax /);
+    expect(seq("OLT_WRITE_SERVICE_ROUTER_WIFI5").join(" ")).not.toMatch(/ax/);
+    expect(seq("OLT_WRITE_SERVICE_ROUTER_2G").join(" ")).toMatch(/standard 802\.11b\/g\/n txpower 20 frequency 2\.4ghz/);
+  });
+  it("texto de leitura guardado: a chave do Wi-Fi e a senha PPPoE são trocadas por ***", () => {
+    const text = "onu wan-cfg 3 ind 1 mode inter ty r 3001 0 nat en qos dis dsp pppoe pro dis teste@bancada key:mnlnkn null auto\nonu wifi connection 3 serv-no 1 index 1 ssid enable Wifi_Teste hide disable authmode wpa2psk encrypt-type aes wpakey teste12345 interval 0\nwan pppoe user: teste@bancada\nwan pppoe pwd : mnlnkn\n";
+    const out = redactSecrets(text);
+    expect(out).not.toMatch(/mnlnkn|teste12345/);
+    expect(out).toContain("key:*** null auto");
+    expect(out).toContain("wpakey *** interval 0");
+    expect(out).toContain("wan pppoe pwd : ***");
+    expect(out).toContain("wan pppoe user: teste@bancada");
+  });
+});
 
 describe("autorização e serviço Bridge — captura de 2026-12-20", () => {
   const file = "show-authorization.1-1.2026-12-20.txt";
@@ -295,7 +363,10 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
     const m = /\.(\d+)-(\d+)/.exec(f)!;
     return parseAuthorization(t, { frame: 1, slot: Number(m[1]), pon: Number(m[2]) });
   }],
+  // O texto esperado do Bridge só aprova a ONU bridge; a captura de uma ONT roteada tem de dar false.
   [/^show-onu-running-config/, (t) => renderPattern(BRIDGE_EXPECT, BRIDGE_VARS).test(t)],
+  // A WAN é conferida junto com a "show onu running-config" da mesma ONU e data.
+  [/^show-onu-wan-service/, (t, f) => renderPattern(ROUTER_EXPECT, ROUTER_VARS).test(`${t}\n${real(f.replace("show-onu-wan-service", "show-onu-running-config"))}`)],
   // Sem interpretador: a conferência é o texto esperado do exemplo de configuração, PON a PON.
   [/^show-port-authentication-mode/, (t) => Array.from({ length: 16 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
 ];

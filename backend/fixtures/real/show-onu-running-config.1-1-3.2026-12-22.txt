@@ -1,0 +1,22 @@
+onu wan-cfg 3 ind 1 mode inter ty r 3001 0 nat en qos dis dsp pppoe pro dis teste@bancada key:*** null auto entries 6 fe1 fe2 fe3 fe4 ssid1 ssid5
+onu ipv6-wan-cfg 3 ind 1 ip-stack-mode ipv4 ipv6-src-type dhcpv6 prefix-src-type delegate
+onu wifi connection 3 serv-no 1 index 1 ssid enable Wifi_Teste hide disable authmode wpa2psk encrypt-type aes wpakey *** interval 0 radius-serv ipv4 null port 0 pswd null wep-length 40bit key-index 1 wep-key null null null null wapi-serv-addr 192.0.2.1 0 wifi-connect-num 0
+onu wifi attribute 3 serv-no 1 wifi enable district brazil channel 0 standard 802.11b/g/n/ax txpower 20 frequency 2.4ghz freq-bandwidth 20mhz/40mhz
+onu wifi connection 3 serv-no 2 index 1 ssid enable Wifi_Teste hide disable authmode wpa2psk encrypt-type aes wpakey *** interval 0 radius-serv ipv4 null port 0 pswd null wep-length 40bit key-index 1 wep-key null null null null wapi-serv-addr 192.0.2.1 0 wifi-connect-num 0
+onu wifi attribute 3 serv-no 2 wifi disable district etsi channel 0 standard 802.11b txpower 0 frequency 2.4ghz freq-bandwidth 20mhz/40mhz
+!QinQ: Onu qinq policing config---------------------------------
+!QinQ: Onu qinq policing config end---------------------------------
+onu upstream-service-bandwidth 3 ty iptv fix 16 as 0 max 64
+onu upstream-service-bandwidth 3 ty data fix 64 as 0 max 128000
+onu upstream-service-bandwidth 3 ty voi fix 32 as 0 max 64
+onu upstream-service-bandwidth 3 ty com fix 16 as 0 max 64
+!ngn voice service config---------------------------------
+!ngn voice service config end---------------------------------
+
+!onu physical ID Whitelist configuration
+
+whitelist add phy-id ANON38A0C5E1 type 5506-SFU slot 1 pon 1 onuid 3
+
+!onu password Whitelist configuration
+
+!onu logical SN Whitelist configuration
