@@ -75,6 +75,13 @@ describe("configuração", () => {
     expect(caps.filter((c) => c.kind === "write").every((c) => c.state === "disabled" && c.reason)).toBe(true);
     expect(caps.find((c) => c.id === "onu_state")?.state).toBe("unverified");
   });
+  it("escala de CPU é explícita, preserva percentual direto e rejeita divisores arbitrários", () => {
+    expect(loadWorkerConfig(base).SNMP_CPU_DIVISOR).toBe(1);
+    expect(loadWorkerConfig({ ...base, SNMP_CPU_DIVISOR: "100" }).SNMP_CPU_DIVISOR).toBe(100);
+    for (const value of ["0", "10", "-100", "abc"]) {
+      expect(() => loadWorkerConfig({ ...base, SNMP_CPU_DIVISOR: value })).toThrow();
+    }
+  });
   it("exige SNMPv3 authPriv completo e credenciais para o que estiver ligado", () => {
     expect(() => loadWorkerConfig({ ...base, SNMP_PRIV_KEY: "" })).toThrow(/authPriv/);
     expect(() => loadWorkerConfig({ ...base, CAP_INVENTORY: "true" })).toThrow(/Telnet/);

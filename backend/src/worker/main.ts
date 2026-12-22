@@ -158,7 +158,7 @@ if (uplinks) await uplinks.syncDefinitions(cfg.uplinks);
 
 const defs: CollectorDef[] = [
   { id: "uplink", label: "Uplink", source: SOURCES.ifmib, intervalS: cfg.INTERVAL_UPLINK_S, enabled: cfg.CAP_UPLINK && cfg.uplinks.length > 0, timeoutMs: 20_000, run: () => (uplinks as UplinkCollector).collect() },
-  { id: "health", label: "CPU e uptime", source: SOURCES.health, intervalS: cfg.INTERVAL_HEALTH_S, enabled: cfg.CAP_AGENT_UPTIME || cfg.CAP_CPU, timeoutMs: 20_000, run: () => collectHealth(db, oltId, snmp!, { agentUptime: cfg.CAP_AGENT_UPTIME, cpuOid: cfg.CAP_CPU ? (cfg.SNMP_CPU_OID ?? null) : null, cpuScope: cfg.SNMP_CPU_SCOPE || "Escopo não informado" }) },
+  { id: "health", label: "CPU e uptime", source: SOURCES.health, intervalS: cfg.INTERVAL_HEALTH_S, enabled: cfg.CAP_AGENT_UPTIME || cfg.CAP_CPU, timeoutMs: 20_000, run: () => collectHealth(db, oltId, snmp!, { agentUptime: cfg.CAP_AGENT_UPTIME, cpuOid: cfg.CAP_CPU ? (cfg.SNMP_CPU_OID ?? null) : null, cpuScope: cfg.SNMP_CPU_SCOPE || "Escopo não informado", cpuDivisor: cfg.SNMP_CPU_DIVISOR }) },
   { id: "inventory", label: "Inventário, status e descobertas", source: SOURCES.inventory, intervalS: cfg.INTERVAL_INVENTORY_S, enabled: cfg.CAP_INVENTORY, timeoutMs: 180_000, run: inventory },
   { id: "optics", label: "Óptica das ONUs (lotes escalonados)", source: SOURCES.optics, intervalS: cfg.INTERVAL_OPTICS_S, enabled: cfg.CAP_OPTICS, timeoutMs: Math.max(cfg.INTERVAL_OPTICS_S * 2, 600) * 1000, run: opticsSweep },
   { id: "maintenance", label: "Agregação e retenção", source: "PostgreSQL local", intervalS: 3600, enabled: true, timeoutMs: 600_000, run: () => runMaintenance(db, cfg.RETENTION_RAW_DAYS, cfg.RETENTION_AGG_DAYS, cfg.INTERVAL_UPLINK_S) },

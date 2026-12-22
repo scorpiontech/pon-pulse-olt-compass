@@ -225,6 +225,7 @@ export interface HealthOptions {
   agentUptime: boolean;
   cpuOid: string | null;
   cpuScope: string;
+  cpuDivisor?: number;
 }
 
 /** sysUpTime.0 é o tempo do agente SNMP, não o uptime do sistema. */
@@ -239,7 +240,9 @@ export async function collectHealth(db: Db, oltId: number, snmp: SnmpClient, opt
   }
   const ticks = values.get(OID.sysUpTime);
   const cpuRaw = opts.cpuOid ? values.get(opts.cpuOid) : null;
-  const cpu = typeof cpuRaw === "number" && cpuRaw >= 0 && cpuRaw <= 100 ? cpuRaw : null;
+  const divisor = opts.cpuDivisor ?? 1;
+  const scaled = typeof cpuRaw === "number" ? cpuRaw / divisor : NaN;
+  const cpu = (divisor === 1 || divisor === 100) && Number.isFinite(scaled) && scaled >= 0 && scaled <= 100 ? scaled : null;
   await db.query("insert into health_samples (olt_id, t, reachable, cpu_percent, cpu_scope, agent_uptime_s, source) values ($1, now(), true, $2, $3, $4, $5) on conflict do nothing", [
     oltId,
     cpu,

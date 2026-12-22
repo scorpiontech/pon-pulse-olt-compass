@@ -69,3 +69,7 @@
 - [x] Provisionamento sugere a VLAN da porta, aceita coringa e recusa a de outra porta; VLAN aplicada fica na ONU.
 - [x] Pacote 0.5.0 gerado e conferido (28 testes do painel, 152 da API/worker) e roteiro de atualização da VM.
 - [ ] Conferir na VM: cadastrar 3001-3016 e a coringa 1001, provisionar com um único perfil Bridge.
+
+## CPU Fiberhome (0.5.1)
+- [x] Escala explícita configurável, sem deduzir pelo valor: divisor 100 para centésimos.
+- [x] Coletor testado com PostgreSQL: 155 testes da API/worker e 28 do painel; pacote e roteiro 0.5.1 gerados.

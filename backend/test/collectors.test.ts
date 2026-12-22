@@ -153,6 +153,29 @@ describe.skipIf(!TEST_DB)("coletores", () => {
         { reachable: false, agent_uptime_s: null, cpu_percent: null },
       ]);
     });
+    it("CPU Fiberhome em centésimos: 2142 vira 21,42%, inclusive valores abaixo de 100", async () => {
+      const cpuOid = "1.3.6.1.4.1.5875.800.3.9.8.1.1.5.9";
+      for (const [raw, expected] of [[2142, 21.42], [42, 0.42], [0, 0], [10000, 100]]) {
+        counters[cpuOid] = raw!;
+        await collectHealth(t.db, t.oltId, snmp, { agentUptime: true, cpuOid, cpuScope: "Controladora slot 9", cpuDivisor: 100 });
+        const row = (await t.db.query("select cpu_percent, cpu_scope from health_samples order by t desc limit 1")).rows[0];
+        expect(row.cpu_percent).toBeCloseTo(expected!, 2);
+        expect(row.cpu_scope).toBe("Controladora slot 9");
+      }
+    });
+
+    it("CPU direta não muda de escala e leitura inválida nunca vira zero", async () => {
+      const cpuOid = "1.2.3.4";
+      counters[cpuOid] = 42;
+      await collectHealth(t.db, t.oltId, snmp, { agentUptime: true, cpuOid, cpuScope: "CPU" });
+      expect((await t.db.query("select cpu_percent from health_samples order by t desc limit 1")).rows[0].cpu_percent).toBe(42);
+      for (const raw of [10001, -1, "2142", null]) {
+        counters[cpuOid] = raw;
+        await expect(collectHealth(t.db, t.oltId, snmp, { agentUptime: true, cpuOid, cpuScope: "CPU", cpuDivisor: 100 })).rejects.toThrow("percentual entre 0 e 100");
+        expect((await t.db.query("select cpu_percent, reachable from health_samples order by t desc limit 1")).rows[0]).toEqual({ cpu_percent: null, reachable: true });
+      }
+    });
+
   });
 
   describe("agendador e alarmes", () => {

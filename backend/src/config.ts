@@ -79,6 +79,8 @@ const workerSchema = z.object({
   /** OID e escopo da CPU, só quando a MIB do equipamento for validada. */
   SNMP_CPU_OID: z.string().regex(/^(\d+\.)+\d+$/).optional().or(z.literal("")),
   SNMP_CPU_SCOPE: z.string().default(""),
+  /** Escala explícita: 1 = percentual direto; 100 = centésimos de percentual. */
+  SNMP_CPU_DIVISOR: z.coerce.number().refine((v) => v === 1 || v === 100, "Use 1 ou 100").default(1),
 
   // Capacidades de leitura: ligadas só depois de comprovadas no equipamento.
   CAP_UPLINK: bool(true),

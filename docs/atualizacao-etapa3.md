@@ -154,3 +154,22 @@ coringa e recusa a VLAN de outra porta. Um único perfil por tipo de serviço at
 - PON sem VLAN cadastrada continua usando a VLAN do perfil, como antes.
 - ONUs provisionadas antes desta versão não têm a VLAN registrada; para elas vale a do perfil.
 - Não há alteração no `worker.env`: as sequências já usam `{vlan}`.
+
+## CPU Fiberhome em centésimos (0.5.1)
+
+O coletor aceita escala explícita: `SNMP_CPU_DIVISOR=1` mantém percentual direto;
+`SNMP_CPU_DIVISOR=100` converte centésimos (2142 → 21,42%, 42 → 0,42%). Não há
+heurística baseada no tamanho do valor. Leituras inválidas continuam indisponíveis,
+nunca zero. Para a leitura da controladora slot 9 apresentada na bancada:
+
+```env
+CAP_CPU=true
+SNMP_CPU_OID=1.3.6.1.4.1.5875.800.3.9.8.1.1.5.9
+SNMP_CPU_DIVISOR=100
+SNMP_CPU_SCOPE='Controladora slot 9'
+```
+
+Atualize o pacote antes de ativar CPU e reinicie `gtech-olt-worker`. Sem migração
+nova. Confirme o percentual com a leitura da própria OLT; o print SNMP identifica
+o valor bruto, não comprova sozinho a escala. `sysUpTime.0` é o tempo do agente
+SNMP, não uma comprovação do tempo de atividade do sistema.
