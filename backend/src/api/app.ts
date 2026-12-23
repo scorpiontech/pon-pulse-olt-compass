@@ -636,7 +636,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
         target,
         profile: { id: ids.profile(pv.profile_id), name: pv.name, version: pv.version },
         vlan,
-        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, vlan, pv.lan_port, wifiRadioOf(pv.service_type, pv.wifi_radio))}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile"],
+        services: [`Autenticação: ${pv.auth_mode}`, `${SERVICE_TYPE_LABEL[pv.service_type as ServiceType]}: ${serviceSummary(pv.service_type, vlan, pv.lan_port, wifiRadioOf(pv.service_type, pv.wifi_radio))}`, pv.line_profile ? `Line profile ${pv.line_profile}` : "Sem line profile", ...(pv.onu_type && pv.onu_type !== d.model ? [`Autorizada na OLT como tipo ${pv.onu_type} (a OLT informou ${d.model})`] : [])],
         effect: `Autoriza a ONU ${d.serial} em ${d.pon_label} com o ONU-ID ${onuNumber ?? "—"} e aplica o serviço do perfil.`,
         steps,
         warnings: [

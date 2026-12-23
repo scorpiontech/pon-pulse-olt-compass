@@ -226,12 +226,18 @@ const BRIDGE_VARS = { frame: 1, slot: 1, pon: 1, onu: 1, lan: 1, vlan: 3001 };
 const ENV_EXAMPLE = readFileSync(path.join(dir("real"), "../../../deploy/env/worker.rp1300-ib.env.example"), "utf8");
 const envValue = (name: string) => (new RegExp(`^${name}='(.+)'$`, "m").exec(ENV_EXAMPLE) ?? [])[1] ?? "";
 const ROUTER_EXPECT = envValue("OLT_READ_SERVICE_ROUTER_EXPECT");
-const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "Wifi_Teste" };
-/** As duas leituras de OLT_READ_SERVICE_ROUTER, na ordem em que o worker as junta. */
-const routerRead = () => `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${real("show-onu-running-config.1-1-3.2026-12-22.txt")}\n`;
+const ROUTER_EXPECT_2G = envValue("OLT_READ_SERVICE_ROUTER_EXPECT_2G");
+const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "FIBER_ONT_2.4" };
+/**
+ * "show onu running-config" de 2026-12-23 (duas bandas, IPv4 e IPv6). Na bancada o operador deu um
+ * nome a cada banda; o painel envia um só, então aqui o nome do 5 GHz é igualado ao do 2,4 GHz.
+ */
+const dualConfig = () => real("show-onu-running-config.1-1-3.2026-12-23.txt").replace("ssid enable FIBER_ONT_5G ", "ssid enable FIBER_ONT_2.4 ");
+/** As duas leituras de OLT_READ_SERVICE_ROUTER, na ordem em que o worker as junta (a WAN é a captura de 2026-12-22). */
+const routerRead = () => `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${dualConfig()}\n`;
 
-describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22", () => {
-  it("confere modo roteado, VLAN e usuário PPPoE na WAN 1, e o Wi-Fi de 2,4 GHz ligado com o nome da rede", () => {
+describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22 e 2026-12-23", () => {
+  it("confere modo roteado, VLAN e usuário PPPoE na WAN 1, IPv4 e IPv6 ligados e o Wi-Fi das duas bandas com o nome da rede", () => {
     expect(envValue("OLT_READ_SERVICE_ROUTER")).toBe("show onu wan-service {frame}/{slot}/{pon} {onu};show onu running-config {frame}/{slot}/{pon} {onu}");
     const t = routerRead();
     const ok = (vars: object = {}, text = t) => renderPattern(ROUTER_EXPECT, { ...ROUTER_VARS, ...vars }).test(text);
@@ -242,22 +248,40 @@ describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22", () => {
     expect(ok({ vlan: 3002 })).toBe(false);
     expect(ok({ pppoe_user: "teste@bancad" })).toBe(false);
     expect(ok({ pppoe_user: "outro@bancada" })).toBe(false);
-    expect(ok({ wifi_ssid: "Wifi_Test" })).toBe(false);
+    expect(ok({ wifi_ssid: "FIBER_ONT_2" })).toBe(false);
+    // IPv6 desligado (a linha existe sempre, com "ipv4"), 5 GHz desligado ou com outro nome: não aprova.
+    expect(ok({}, t.replace("ip-stack-mode both", "ip-stack-mode ipv4"))).toBe(false);
+    expect(ok({}, t.replace("serv-no 2 wifi enable", "serv-no 2 wifi disable"))).toBe(false);
+    expect(ok({}, `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${real("show-onu-running-config.1-1-3.2026-12-23.txt")}\n`)).toBe(false);
     expect(ok({ onu: 2 })).toBe(false);
     expect(ok({}, t.replace("wan connect type: route", "wan connect type: bridge"))).toBe(false);
     expect(ok({}, t.replace("serv-no 1 wifi enable", "serv-no 1 wifi disable"))).toBe(false);
     // Só uma das duas leituras, ou a ONU sem WAN, não aprova.
     expect(ok({}, real("show-onu-wan-service.1-1-3.2026-12-22.txt"))).toBe(false);
-    expect(ok({}, real("show-onu-running-config.1-1-3.2026-12-22.txt"))).toBe(false);
+    expect(ok({}, dualConfig())).toBe(false);
     expect(ok({}, "onu(1 1 3) not authed.\nCommand executes failed.")).toBe(false);
   });
   it("a VLAN e o usuário têm de estar na WAN de índice 1, não em outra WAN da mesma ONT", () => {
     const wan = real("show-onu-wan-service.1-1-3.2026-12-22.txt");
     const second = wan.replace("wan index: 1", "wan index: 2");
     const first = wan.replace("wan vlan: 3001", "wan vlan: 100");
-    const text = `${first}\n${second}\n${real("show-onu-running-config.1-1-3.2026-12-22.txt")}`;
+    const text = `${first}\n${second}\n${dualConfig()}`;
     expect(renderPattern(ROUTER_EXPECT, ROUTER_VARS).test(text)).toBe(false);
     expect(renderPattern(ROUTER_EXPECT, { ...ROUTER_VARS, vlan: 100 }).test(text)).toBe(true);
+  });
+  it("banda única: confere IPv6 e o 2,4 GHz sem exigir o 5 GHz; a captura com IPv6 desligado não aprova", () => {
+    const wan = real("show-onu-wan-service.1-1-3.2026-12-22.txt");
+    const single = real("show-onu-running-config.1-1-3.2026-12-22.txt");
+    const vars = { ...ROUTER_VARS, wifi_ssid: "Wifi_Teste" };
+    const ok = (expect2g: boolean, text: string) => renderPattern(expect2g ? ROUTER_EXPECT_2G : ROUTER_EXPECT, vars).test(`${wan}\n${text}\n`);
+    // Captura real de 2026-12-22: 5 GHz recusado e IPv6 ainda desligado.
+    expect(single).toContain("ip-stack-mode ipv4 ");
+    expect(ok(true, single)).toBe(false);
+    // A mesma captura com a linha do IPv6 como a OLT a grava depois do comando (alteração feita no teste).
+    const withV6 = single.replace("ip-stack-mode ipv4 ipv6-src-type dhcpv6", "ip-stack-mode both ipv6-src-type slaac");
+    expect(ok(true, withV6)).toBe(true);
+    expect(ok(false, withV6)).toBe(false);
+    expect(ok(true, withV6.replace("serv-no 1 wifi enable", "serv-no 1 wifi disable"))).toBe(false);
   });
   it("sequências do exemplo: banda única não leva o 5 GHz; as senhas saem mascaradas no texto gravado", () => {
     const vars = { ...ROUTER_VARS, serial: "SYNT00000001", model: "5506-SFU", lan: 1, pppoe_password: "Pppoe$Segredo-1", wifi_password: "Wifi$Segredo-2" };
@@ -267,6 +291,8 @@ describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22", () => {
       expect(cmds[0]).toBe("interface pon 1/1/1");
       expect(cmds.at(-1)).toBe("exit");
       expect(cmds[1]).toBe("onu wan-cfg 3 index 1 mode internet type route 3001 0 nat enable qos disable dsp pppoe proxy disable teste@bancada Pppoe$Segredo-1 null auto entries 6 fe1 fe2 fe3 fe4 ssid1 ssid5");
+      // O IPv6 vem logo depois da WAN: antes dela a OLT recusa o comando.
+      expect(cmds[2]).toBe("onu ipv6-wan-cfg 3 index 1 ip-stack-mode both ipv6-src-type slaac prefix-src-type delegate");
       // Sem o "wifi attribute" o rádio fica desligado: cada "wifi connection" vem com o seu.
       for (const n of [1, 2]) expect(cmds.filter((c) => c.startsWith(`onu wifi connection 3 serv-no ${n} `)).length).toBe(cmds.filter((c) => c.startsWith(`onu wifi attribute 3 serv-no ${n} wifi enable `)).length);
       const masked = seq(name, true).join("\n");

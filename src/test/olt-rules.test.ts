@@ -4,7 +4,7 @@ import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
-import { onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, serviceSummary, serviceVlanProblem, vlanChoicesFor, wifiRadioOf } from "@/lib/olt/types";
+import { authorizeType, onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, serviceSummary, serviceVlanProblem, vlanChoicesFor, wifiRadioOf } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -284,5 +284,24 @@ describe("rádio Wi-Fi da ONT roteada", () => {
     expect(p.requiresCustomerAccess).toBe(true);
     expect(p.services.join(" ")).toMatch(/Wi-Fi só em 2,4 GHz/);
     expect(p.services.join(" ")).not.toMatch(/5 GHz/);
+  });
+});
+
+describe("tipo usado na autorização da ONU", () => {
+  it("vale o tipo fixado no perfil; sem ele, o tipo que a OLT informou na descoberta", () => {
+    expect(authorizeType("5506-SFU", "HG6145E")).toBe("HG6145E");
+    expect(authorizeType("5506-SFU", null)).toBe("5506-SFU");
+    expect(authorizeType("5506-01-A1", undefined)).toBe("5506-01-A1");
+    expect(authorizeType("5506-SFU", "")).toBe("5506-SFU");
+  });
+  it("demonstração: a prévia avisa o tipo da autorização e o comando usa esse tipo", async () => {
+    const api = createDemoApi();
+    await api.createSession({ username: "operador", password: "demo" });
+    const profile = (await api.getSystem()).profiles.find((p) => p.onuType !== null && p.homologation === "approved")!;
+    const discovery = (await api.getDiscoveries()).find((d) => profile.models.includes(d.model))!;
+    expect(discovery.model).not.toBe(profile.onuType);
+    const p = await api.previewOperation({ kind: "provision", discoveryId: discovery.id, profileId: profile.id });
+    expect(p.target.model).toBe(discovery.model);
+    expect(p.services.join(" ")).toContain(`Autorizada na OLT como tipo ${profile.onuType} (a OLT informou ${discovery.model})`);
   });
 });

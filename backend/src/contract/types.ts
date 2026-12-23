@@ -166,6 +166,17 @@ export function profileServiceLabel(p: { serviceType: ServiceType; wifiRadio?: W
   return radio ? `${SERVICE_TYPE_LABEL[p.serviceType]} · ${WIFI_RADIO_LABEL[radio]}` : SERVICE_TYPE_LABEL[p.serviceType];
 }
 
+/** Formato de um tipo de ONU na CLI da OLT (ex.: 5506-SFU, HG6145E). */
+export const ONU_TYPE_PATTERN = "^[\\w.-]{1,32}$";
+/**
+ * Tipo usado para autorizar a ONU na OLT: o que o perfil fixar ou, sem isso, o que a OLT informou
+ * na descoberta. Existe porque a OLT pode sugerir um tipo que não libera tudo o que a ONT tem
+ * (a HG6145D aparece como 5506-SFU, tipo que recusa o Wi-Fi de 5 GHz).
+ */
+export function authorizeType(discoveredModel: string, profileOnuType: string | null | undefined): string {
+  return profileOnuType ? profileOnuType : discoveredModel;
+}
+
 /** Acesso do cliente exigido pelos perfis "router". Enviado só na confirmação; nunca é devolvido. */
 export interface CustomerAccess {
   pppoeUser: string;
@@ -268,6 +279,8 @@ export interface Profile {
   serviceType: ServiceType;
   /** Rádio Wi-Fi da ONT; null fora dos perfis "router". */
   wifiRadio: WifiRadio | null;
+  /** Tipo com que a ONU é autorizada na OLT; null = o tipo que a OLT informou na descoberta. */
+  onuType: string | null;
   authMode: string;
   vlanMode: string;
   vlan: number;

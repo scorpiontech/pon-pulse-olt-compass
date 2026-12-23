@@ -17,7 +17,7 @@ import type {
   Session,
   Uplink,
 } from "../types";
-import { onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../types";
+import { authorizeType, onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../types";
 import {
   buildDemoState,
   iso,
@@ -496,9 +496,10 @@ export function createDemoApi(seedNow?: number): OltApi {
             `Autenticação: ${profile.authMode}`,
             `${SERVICE_TYPE_LABEL[profile.serviceType]}: ${serviceSummary(profile.serviceType, vlan, profile.lanPort, profile.wifiRadio)}`,
             profile.lineProfile ? `Line profile ${profile.lineProfile}` : "Sem line profile",
+            ...(profile.onuType && profile.onuType !== d.model ? [`Autorizada na OLT como tipo ${profile.onuType} (a OLT informou ${d.model})`] : []),
           ],
           effect: `Autoriza a ONU ${d.serial} em ${d.ponLabel} com o ONU-ID ${onuId} e aplica o serviço do perfil.`,
-          steps: planFor("provision", pon, d.serial, d.model, onuId).map(({ okDetail: _ok, ...p }) => p),
+          steps: planFor("provision", pon, d.serial, authorizeType(d.model, profile.onuType), onuId).map(({ okDetail: _ok, ...p }) => p),
           warnings: [
             "Modo demonstração: nenhum comando será enviado à OLT.",
             "Se a ONU estiver offline ao final, a ativação óptica e o PPPoE ainda precisam ser confirmados.",
@@ -581,7 +582,7 @@ export function createDemoApi(seedNow?: number): OltApi {
       s.seq.op += 1;
       const id = `op_${String(s.seq.op).padStart(4, "0")}`;
       const pon = s.pons.find((x) => x.id === p.target.ponId)!;
-      const plan = planFor(p.kind, pon, p.target.serial, p.target.model, p.target.onuId);
+      const plan = planFor(p.kind, pon, p.target.serial, p.kind === "provision" ? authorizeType(p.target.model, s.profiles.find((x) => x.id === p.profile?.id)?.onuType) : p.target.model, p.target.onuId);
       const user = userFor(s.role);
       const rec: OpRecord = {
         finalized: false,

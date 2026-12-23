@@ -80,5 +80,12 @@
 - [x] Leitura conferida com as respostas reais de 2026-12-22 (HG6145D): `show onu wan-service` + `show onu running-config`.
 - [x] Chave do Wi-Fi e senha PPPoE fora do texto guardado para recuperação.
 - [x] Pacote 0.6.0 gerado e conferido (31 testes do painel, 164 da API/worker) e roteiro de atualização da VM.
-- [ ] Conferir na VM: provisionar a HG6145D pelo painel com o perfil de banda única; PPPoE e Wi-Fi no ar.
+- [x] Conferido na VM (op_10): HG6145D provisionada pelo painel com o perfil de banda única.
 - [ ] Sequência Wi-Fi 5 de duas bandas e ONT de outro fabricante (veip): aguardam ONT de bancada e captura real.
+
+## ONT Fiberhome de duas bandas, IPv4 + IPv6 (0.7.0)
+- [x] Perfil fixa o tipo da autorização (`--onu-type`): HG6145D descoberta como 5506-SFU, autorizada como HG6145E.
+- [x] Sequências do exemplo com IPv4 e IPv6 na WAN; leitura confere IPv6 e as duas bandas (banda única com texto próprio).
+- [ ] Pacote 0.7.0 e roteiro de atualização da VM.
+- [ ] Conferir na VM e no celular: 5 GHz transmitindo o nome digitado (na bancada a OLT guardou, a ONT não aplicou).
+- [ ] Decidir com o usuário: mesmo nome de rede nas duas bandas ou sufixo no 5 GHz.

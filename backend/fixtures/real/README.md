@@ -26,3 +26,9 @@ As duas capturas de 2026-12-22 (ONT HG6145D, ONU 3) foram transcritas dos prints
 não gravadas pelo `probe`: o usuário PPPoE foi trocado por `teste@bancada` e as senhas por `***`.
 Substitua pelas do `probe` quando houver; ele mascara o usuário PPPoE, que o teste precisa
 ler, então recoloque um usuário de teste na linha `wan pppoe user`.
+
+A `show-onu-running-config.1-1-3.2026-12-23` foi copiada do terminal do operador (mesma HG6145D,
+autorizada como `HG6145E`, com IPv4 e IPv6 na WAN e os dois rádios ligados), com a mesma troca de
+usuário e senhas. O operador usou um nome de rede em cada banda; o painel envia um só. A captura
+de 2026-12-22 (IPv6 desligado, 5 GHz recusado) deixou de ser aprovada pelo texto esperado, que
+agora exige o IPv6 ligado.

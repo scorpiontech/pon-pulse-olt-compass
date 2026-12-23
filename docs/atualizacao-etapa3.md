@@ -207,3 +207,25 @@ existentes continuam como `wifi6`. Os valores prontos estão em
 A resposta de `show onu running-config` traz a chave do Wi-Fi em claro e a senha PPPoE
 embaralhada. O texto guardado para recuperação num desprovisionamento sai com `***` no lugar
 das duas. O `probe.js <pon> <onu-id>` passa a capturar também `show onu wan-service`.
+
+## ONT Fiberhome de duas bandas: tipo na autorização, IPv4 + IPv6 e 5 GHz (0.7.0)
+
+Há migração nova (`006_onu_type.sql`): rode `scripts/migrate.sh` na atualização.
+
+- **Tipo na autorização.** A HG6145D aparece na descoberta como `5506-SFU`, e autorizada com
+  esse tipo a OLT recusa o 5 GHz (`onu not support 5g wifi`). O perfil pode fixar o tipo:
+  `profile.js create ... --models 5506-SFU --onu-type HG6145E`. `--models` continua sendo o tipo
+  que a OLT mostra em Descobertas; `--onu-type` é o que vai no `whitelist add`. A prévia avisa.
+- **IPv4 e IPv6.** As três sequências `OLT_WRITE_SERVICE_ROUTER*` do exemplo ganharam
+  `onu ipv6-wan-cfg {onu} index 1 ip-stack-mode both ipv6-src-type slaac prefix-src-type delegate`
+  logo depois da WAN (antes dela a OLT responde `getWANConnectionIpv6:error ret -5`).
+- **Conferência.** A leitura passa a exigir `ip-stack-mode both` e, nos perfis de duas bandas, o
+  nome da rede e o rádio ligado também no `serv-no 2`. A banda única usa
+  `OLT_READ_SERVICE_ROUTER_EXPECT_2G`. Copie as 6 linhas `OLT_*_SERVICE_ROUTER*` do exemplo.
+- O painel envia **o mesmo nome e a mesma senha** de Wi-Fi nas duas bandas.
+
+Conferido na bancada em 2026-12-23 (HG6145D, autorizada como `HG6145E`): PPPoE com IPv4, IPv6 e
+prefixo delegado; todos os comandos aceitos e gravados pela OLT. **Não comprovado:** a ONT
+continuou transmitindo o nome antigo no 5 GHz depois de reiniciar e de voltar ao padrão de
+fábrica. A leitura da OLT prova o que a OLT guardou, não o que a ONT transmite: confira no
+celular antes de usar em cliente.

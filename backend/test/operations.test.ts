@@ -5,7 +5,7 @@ import { loadWorkerConfig, type WorkerConfig } from "../src/config.js";
 import { parseDiscovery } from "../src/driver/an6001.js";
 import { DeviceError, ParseError, TransportError, ValidationError } from "../src/driver/errors.js";
 import type { CommandRunner } from "../src/driver/telnet.js";
-import { checkWriteSettings, renderCommands, renderPattern } from "../src/driver/templates.js";
+import { checkWriteSettings, renderCommands, renderPattern, serviceTemplates } from "../src/driver/templates.js";
 import { capabilitiesFor, publishCapabilities } from "../src/worker/capabilities.js";
 import { collectInventory } from "../src/worker/collectors.js";
 import { nextOperation, runOperation, type OperationDeps } from "../src/worker/operations.js";
@@ -208,6 +208,16 @@ describe("sequências e liberação de escrita", () => {
     expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: "" })).toThrow(/OLT_WRITE_SERVICE_ROUTER ou OLT_WRITE_SERVICE_ROUTER_WIFI5 ou OLT_WRITE_SERVICE_ROUTER_2G/);
     expect(() => workerCfg({ ...only2g, OLT_WRITE_SERVICE_ROUTER_2G: "onu wan-cfg {onu} vlan {vlan}" })).toThrow(/OLT_WRITE_SERVICE_ROUTER_2G precisa conter \{pppoe_user\}/);
     expect(() => workerCfg({ ...ROUTER_2G_ENV })).toThrow(/OLT_READ_SERVICE_ROUTER/);
+  });
+  it("ONT roteada: o texto esperado da leitura pode ser próprio do rádio; vazio, vale o geral", () => {
+    const base = { ...ROUTER_ENV, ...ROUTER_2G_ENV };
+    const expectOf = (over: Record<string, string>, radio: "dual_wifi6" | "dual_wifi5" | "single_2g") => serviceTemplates(workerCfg({ ...base, ...over }), "router", radio).expect;
+    expect(expectOf({}, "single_2g")).toBe(ROUTER_ENV.OLT_READ_SERVICE_ROUTER_EXPECT);
+    const own = { OLT_READ_SERVICE_ROUTER_EXPECT_2G: "^onu {onu} pppoe {pppoe_user} 2g$" };
+    expect(expectOf(own, "single_2g")).toBe(own.OLT_READ_SERVICE_ROUTER_EXPECT_2G);
+    expect(expectOf(own, "dual_wifi6")).toBe(ROUTER_ENV.OLT_READ_SERVICE_ROUTER_EXPECT);
+    expect(expectOf(own, "dual_wifi5")).toBe(ROUTER_ENV.OLT_READ_SERVICE_ROUTER_EXPECT);
+    expect(() => workerCfg({ ...base, OLT_READ_SERVICE_ROUTER_EXPECT_2G: "onu (" })).toThrow(/OLT_READ_SERVICE_ROUTER_EXPECT_2G/);
   });
   it("'no whitelist phy-id' sem o serial é recusado: nesta CLI ele apaga todas as ONUs da PON", () => {
     expect(() => workerCfg({ OLT_WRITE_DEAUTHORIZE: "interface pon 1/1/{pon};no whitelist phy-id;no whitelist {onu};exit" })).toThrow(/todas as ONUs/);
@@ -779,6 +789,31 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         const opDual = (await post("/operations", operator, { previewToken: dual.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
         expect(await run(opDual.id, deps(env))).toBe("succeeded");
         expect(olt.sent).toContain(`onu wifi5g ${opDual.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
+      });
+
+      it("perfil com tipo de autorização: a ONU é autorizada com o tipo do perfil, não com o que a OLT sugeriu", async () => {
+        const id = (await t.db.query("insert into profiles (name) values ('Roteador tipo fixo') returning id")).rows[0].id as number;
+        await t.db.query(
+          "insert into profile_versions (profile_id, version, models, auth_mode, vlan_mode, vlan, lan_port, homologation, homologation_note, thresholds, service_type, wifi_radio, onu_type) values ($1, 1, '{ONU-B1}', 'Whitelist física (PHY-ID)', 'tag', 2003, 1, 'approved', 'teste sintético', '{}', 'router', 'dual_wifi6', 'ONT-DUAL')",
+          [id],
+        );
+        await enable(ROUTER_ENV);
+        const p = await previewWith(id, "SYNT00000J01");
+        expect(p.blockedReason).toBeNull();
+        expect(p.target.model).toBe("ONU-B1");
+        expect(p.services.join(" ")).toContain("Autorizada na OLT como tipo ONT-DUAL (a OLT informou ONU-B1)");
+        const op = (await post("/operations", operator, { previewToken: p.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect(await run(op.id, deps(ROUTER_ENV))).toBe("succeeded");
+        expect(olt.sent).toContain(`whitelist add phy-id SYNT00000J01 type ONT-DUAL slot 1 pon 3 onuid ${op.target.onuId}`);
+        expect(olt.sent.some((c) => c.startsWith("whitelist add phy-id SYNT00000J01 type ONU-B1 "))).toBe(false);
+        // O inventário guarda o tipo com que a OLT passa a listar a ONU.
+        expect((await t.db.query("select model from onus where serial = 'SYNT00000J01' and removed_at is null")).rows[0].model).toBe("ONT-DUAL");
+        // Perfil sem tipo fixo: segue o tipo da descoberta.
+        const plain = await previewWith(routerProfile, "SYNT00000J02");
+        expect(plain.services.join(" ")).not.toMatch(/Autorizada na OLT como tipo/);
+        const opPlain = (await post("/operations", operator, { previewToken: plain.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
+        expect(await run(opPlain.id, deps(ROUTER_ENV))).toBe("succeeded");
+        expect(olt.sent).toContain(`whitelist add phy-id SYNT00000J02 type ONU-B1 slot 1 pon 3 onuid ${opPlain.target.onuId}`);
       });
 
       it("perfil de um tipo sem sequência configurada fica bloqueado na prévia e na confirmação", async () => {

@@ -55,7 +55,10 @@ bridge|veip|router`. `veip` usa `OLT_WRITE_SERVICE_VEIP` e `router` usa
 `_EXPECT`); um tipo sem os três campos fica bloqueado na prévia. No tipo `router` o perfil
 também diz o rádio Wi-Fi da ONT (`--wifi wifi6|wifi5|2g`): `wifi5` usa
 `OLT_WRITE_SERVICE_ROUTER_WIFI5` e `2g` (banda única) usa `OLT_WRITE_SERVICE_ROUTER_2G`, com a
-mesma leitura; um rádio sem sequência fica bloqueado. No tipo `router` o painel
+mesma leitura; um rádio sem sequência fica bloqueado. O texto esperado pode ser próprio do rádio
+(`OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5`, `_2G`); vazio, vale o geral. Quando o tipo que a OLT sugere
+na descoberta não libera tudo o que a ONT tem, o perfil fixa o tipo da autorização com
+`--onu-type` (a HG6145D aparece como `5506-SFU` e é autorizada como `HG6145E`). No tipo `router` o painel
 pede usuário e senha PPPoE, nome e senha do Wi-Fi na confirmação: os valores só aceitam
 letras, números e pontuação sem efeito na CLI, as senhas saem como `***` nas etapas e são
 apagadas do banco quando a operação termina.
@@ -120,6 +123,7 @@ Repita 3.1 a 3.5 com uma ONU de bancada de cada tipo que for usar.
 | 3B.4 | Perfil `router --wifi wifi6` em ONT de banda única | A OLT recusa o 5 GHz (`onu not support 5g wifi`); operação para no serviço, autorização listada como aplicada | |
 | 3B.4a | Perfil `router --wifi 2g`, ONT de banda única (HG6145D) | PPPoE sobe; Wi-Fi 2,4 GHz com o nome e a senha digitados; nenhum comando de 5 GHz enviado | |
 | 3B.4b | Perfil `router --wifi wifi5`, ONT Wi-Fi 5 de duas bandas | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
+| 3B.4c | Perfil `router --wifi wifi6 --onu-type HG6145E`, HG6145D (descoberta como 5506-SFU) | Autorizada como HG6145E; PPPoE com IPv4 e IPv6; Wi-Fi 2,4 e 5 GHz **transmitindo** o nome e a senha digitados (conferir no celular, não só na leitura da OLT) | |
 | 3B.5 | Senha com espaço ou `;` na confirmação | Recusada antes de criar a operação | |
 
 ## 4. Desprovisionamento

@@ -191,6 +191,7 @@ export function profileView(versions: Row[]): Profile {
     models: cur.models,
     serviceType: cur.service_type ?? "bridge",
     wifiRadio: wifiRadioOf(cur.service_type ?? "bridge", cur.wifi_radio),
+    onuType: cur.onu_type ?? null,
     authMode: cur.auth_mode,
     vlanMode: cur.vlan_mode,
     vlan: cur.vlan,

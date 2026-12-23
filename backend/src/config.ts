@@ -123,6 +123,9 @@ const workerSchema = z.object({
   OLT_WRITE_SERVICE_ROUTER_2G: z.string().default(""),
   OLT_READ_SERVICE_ROUTER: z.string().default(""),
   OLT_READ_SERVICE_ROUTER_EXPECT: z.string().default(""),
+  /** Opcionais: texto esperado próprio do rádio Wi-Fi 5 e da banda única; vazios usam o geral. */
+  OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5: z.string().default(""),
+  OLT_READ_SERVICE_ROUTER_EXPECT_2G: z.string().default(""),
   /** Leitura que comprova a persistência (opcional: sem ela a persistência fica "não confirmada"). */
   OLT_READ_PERSISTENCE: z.string().default(""),
   OLT_READ_PERSISTENCE_EXPECT: z.string().default(""),

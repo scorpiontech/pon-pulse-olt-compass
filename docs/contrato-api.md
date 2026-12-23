@@ -77,6 +77,8 @@ Tipos de serviço: `Profile.serviceType` é `bridge` (VLAN na porta LAN), `veip`
 fabricante: a OLT só entrega a VLAN) ou `router` (ONT Fiberhome com PPPoE e Wi-Fi pela OLT).
 Num perfil `router`, `Profile.wifiRadio` diz o rádio Wi-Fi da ONT (`dual_wifi6`, `dual_wifi5` ou
 `single_2g`, banda única) e escolhe a sequência de Wi-Fi; nos outros tipos é `null`.
+`Profile.onuType` é o tipo com que a ONU é autorizada na OLT quando o perfil o fixa; `null` usa o
+tipo informado na descoberta. A regra é `authorizeType`, e a prévia avisa quando os dois diferem.
 A prévia de um perfil `router` traz `requiresCustomerAccess: true`; a confirmação precisa
 então do campo `customer` (`pppoeUser`, `pppoePassword`, `wifiSsid`, `wifiPassword`, nos
 formatos de `CUSTOMER_ACCESS_PATTERNS`). Esses dados nunca vão na prévia, nunca são

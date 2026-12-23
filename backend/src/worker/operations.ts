@@ -1,3 +1,4 @@
+import { authorizeType } from "../contract/types.js";
 import type { CustomerAccess, OperationChecks, OperationKind, OperationStatus, ServiceType, StepStatus, WifiRadio } from "../contract/types.js";
 import { tx, type Db } from "../db.js";
 import { commands, parseVersion, parseWhitelist, parseDiscovery, type OpticalInfo, type WhitelistEntry } from "../driver/an6001.js";
@@ -75,7 +76,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
   const { db, settings } = deps;
   const op = (
     await db.query(
-      `select o.*, p.number as pon_number, p.label as pon_label, coalesce(o.vlan, pv.vlan) as vlan, pv.lan_port, pv.vlan_mode, pv.line_profile, pv.service_type, pv.wifi_radio
+      `select o.*, p.number as pon_number, p.label as pon_label, coalesce(o.vlan, pv.vlan) as vlan, pv.lan_port, pv.vlan_mode, pv.line_profile, pv.service_type, pv.wifi_radio, pv.onu_type
          from operations o join pon_ports p on p.id = o.pon_id
          left join profile_versions pv on pv.profile_id = o.profile_id and pv.version = o.profile_version
         where o.id = $1 and o.olt_id = $2`,
@@ -98,7 +99,8 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     onu: op.onu_number,
     // Nos comandos vai o serial como a OLT o exibe; nas comparações, sempre em maiúsculas.
     serial: op.serial_olt ?? op.serial,
-    model: op.target.model,
+    // O perfil pode fixar o tipo da autorização (ex.: HG6145E no lugar do 5506-SFU sugerido pela OLT).
+    model: authorizeType(op.target.model, op.onu_type),
     ...(op.vlan ? { vlan: op.vlan, lan: op.lan_port, vlan_mode: op.vlan_mode, line_profile: op.line_profile } : {}),
     ...(customer ? { pppoe_user: customer.pppoeUser, pppoe_password: customer.pppoePassword, wifi_ssid: customer.wifiSsid, wifi_password: customer.wifiPassword } : {}),
   };
@@ -359,11 +361,11 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
       let id: number;
       if (active ?? old) {
         id = (active ?? old).id as number;
-        await c.query("update onus set removed_at = null, pon_id = $2, onu_number = $3, model = $4, profile_id = $5, profile_version = $6, service_vlan = $7, authorized_at = now() where id = $1", [id, op.pon_id, onuId, op.target.model, op.profile_id, op.profile_version, op.vlan ?? null]);
+        await c.query("update onus set removed_at = null, pon_id = $2, onu_number = $3, model = $4, profile_id = $5, profile_version = $6, service_vlan = $7, authorized_at = now() where id = $1", [id, op.pon_id, onuId, vars.model, op.profile_id, op.profile_version, op.vlan ?? null]);
         await c.query("update onu_address_history set valid_to = now() where onu_id = $1 and valid_to is null", [id]);
       } else {
         id = (
-          await c.query("insert into onus (olt_id, serial, model, pon_id, onu_number, status, status_reason, profile_id, profile_version, service_vlan) values ($1, $2, $3, $4, $5, 'unknown', $6, $7, $8, $9) returning id", [deps.oltId, serial, op.target.model, op.pon_id, onuId, deps.stateReason, op.profile_id, op.profile_version, op.vlan ?? null])
+          await c.query("insert into onus (olt_id, serial, model, pon_id, onu_number, status, status_reason, profile_id, profile_version, service_vlan) values ($1, $2, $3, $4, $5, 'unknown', $6, $7, $8, $9) returning id", [deps.oltId, serial, vars.model, op.pon_id, onuId, deps.stateReason, op.profile_id, op.profile_version, op.vlan ?? null])
         ).rows[0].id as number;
       }
       if (typeof op.target.label === "string") await c.query("update onus set label = $2 where id = $1", [id, op.target.label]);

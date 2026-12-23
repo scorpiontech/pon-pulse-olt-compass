@@ -169,7 +169,8 @@ function ConfigPage() {
                       {p.homologation === "approved" ? <Pill tone="success">Homologado</Pill> : <Pill tone="warning">Homologação pendente</Pill>}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {profileServiceLabel(p)} · Modelos: {p.models.join(", ")} · {p.authMode} · VLAN {p.vlan} ({p.vlanMode}), LAN {p.lanPort}
+                      {profileServiceLabel(p)} · Modelos: {p.models.join(", ")}
+                      {p.onuType ? ` · autoriza como ${p.onuType}` : ""} · {p.authMode} · VLAN {p.vlan} ({p.vlanMode}), LAN {p.lanPort}
                       {p.lineProfile ? ` · ${p.lineProfile}` : ""}
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">{p.homologationNote}</p>
