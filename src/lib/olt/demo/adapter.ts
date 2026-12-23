@@ -594,7 +594,7 @@ export function createDemoApi(seedNow?: number): OltApi {
             ? () => {
                 const profile = s.profiles.find((x) => x.id === p.profile?.id)!;
                 s.discoveries = s.discoveries.filter((d) => d.id !== pr.discoveryId);
-                const added = makeOnu(s, pon, p.target.onuId, p.target.serial, p.target.model, "online", profile, Date.now(), rng(now));
+                const added = makeOnu(s, pon, p.target.onuId, p.target.serial, authorizeType(p.target.model, profile.onuType), "online", profile, Date.now(), rng(now));
                 added.label = req.label?.trim() ?? "";
                 added.serviceVlan = p.vlan;
                 s.onus.push(added);

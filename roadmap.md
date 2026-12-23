@@ -86,6 +86,6 @@
 ## ONT Fiberhome de duas bandas, IPv4 + IPv6 (0.7.0)
 - [x] Perfil fixa o tipo da autorização (`--onu-type`): HG6145D descoberta como 5506-SFU, autorizada como HG6145E.
 - [x] Sequências do exemplo com IPv4 e IPv6 na WAN; leitura confere IPv6 e as duas bandas (banda única com texto próprio).
-- [ ] Pacote 0.7.0 e roteiro de atualização da VM.
+- [x] Pacote 0.7.0 gerado e conferido (33 testes do painel, 168 da API/worker) e roteiro de atualização da VM.
 - [ ] Conferir na VM e no celular: 5 GHz transmitindo o nome digitado (na bancada a OLT guardou, a ONT não aplicou).
 - [ ] Decidir com o usuário: mesmo nome de rede nas duas bandas ou sufixo no 5 GHz.
