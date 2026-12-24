@@ -683,7 +683,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     if (typeof key !== "string" || !/^[\w-]{8,128}$/.test(key)) throw new HttpError(400, "invalid_request", "Cabeçalho Idempotency-Key ausente ou inválido.");
     const text = z.string().max(64);
     const body = z
-      .strictObject({ label: z.string().refine((v) => onuLabelProblem(v) === null, "Identificação inválida: uma linha de até 200 caracteres.").transform((v) => v.trim()).optional(), previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiPassword: text }).optional() })
+      .strictObject({ label: z.string().refine((v) => onuLabelProblem(v) === null, "Identificação inválida: uma linha de até 200 caracteres.").transform((v) => v.trim()).optional(), previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiSsid5g: text.optional(), wifiPassword: text }).optional() })
       .parse(req.body);
     const hash = tokenHash(body.previewToken);
     const view = async (id: number) => {
@@ -742,7 +742,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
             throw new HttpError(409, "onu_id_taken", `O ONU-ID ${pv.onu_number} não está mais livre em ${pv.target.ponLabel}. Gere uma nova prévia.`);
           // PPPoE e Wi-Fi do cliente só entram (e são exigidos) nos perfis "router".
           if (latest.service_type === "router") {
-            const problem = customerAccessProblem(body.customer);
+            const problem = customerAccessProblem(body.customer, latest.wifi_radio ?? null);
             if (problem) throw new HttpError(400, "customer_required", problem);
             customer = body.customer as CustomerAccess;
           } else if (body.customer) throw new HttpError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");

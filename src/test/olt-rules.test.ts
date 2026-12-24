@@ -149,7 +149,7 @@ describe("operações", () => {
       const profile = profiles.find((p) => p.serviceType === type && p.homologation === "approved")!;
       return { profile, discovery: list.find((d) => profile.models.includes(d.model))! };
     };
-    const customer = { pppoeUser: "cliente@gtech", pppoePassword: "Senha$123", wifiSsid: "Casa_01", wifiPassword: "12345678" };
+    const customer = { pppoeUser: "cliente@gtech", pppoePassword: "Senha$123", wifiSsid: "Casa_01", wifiSsid5g: "Casa_5G", wifiPassword: "12345678" };
     const r = pick("router");
     const p = await api.previewOperation({ kind: "provision", discoveryId: r.discovery.id, profileId: r.profile.id });
     expect(p.requiresCustomerAccess).toBe(true);
@@ -171,6 +171,13 @@ describe("operações", () => {
     expect(customerAccessProblem({ ...ok, pppoePassword: "a;b" })).toMatch(/Senha PPPoE/);
     expect(customerAccessProblem({ ...ok, pppoeUser: "quem?" })).toMatch(/Usuário PPPoE/);
     expect(customerAccessProblem(undefined)).toMatch(/Usuário PPPoE/);
+  });
+  it("dual band exige nome independente do 5 GHz; banda única dispensa esse campo", () => {
+    const c = { pppoeUser: "cliente@gtech", pppoePassword: "abc123", wifiSsid: "Casa_2G", wifiPassword: "abc12345" };
+    expect(customerAccessProblem(c, "dual_wifi6")).toMatch(/5 GHz/);
+    expect(customerAccessProblem({ ...c, wifiSsid5g: "Casa_5G" }, "dual_wifi6")).toBeNull();
+    expect(customerAccessProblem({ ...c, wifiSsid5g: "Casa;reboot" }, "dual_wifi5")).toMatch(/5 GHz/);
+    expect(customerAccessProblem(c, "single_2g")).toBeNull();
   });
   it("visualizador tem mutações negadas e operador não desprovisiona", async () => {
     const api = createDemoApi();

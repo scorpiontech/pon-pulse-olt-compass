@@ -22,6 +22,7 @@ export interface TemplateVars {
   pppoe_user?: string;
   pppoe_password?: string;
   wifi_ssid?: string;
+  wifi_ssid_5g?: string;
   wifi_password?: string;
 }
 
@@ -40,6 +41,7 @@ const RULES: Record<keyof TemplateVars, RegExp> = {
   pppoe_user: new RegExp(CUSTOMER_ACCESS_PATTERNS.pppoeUser),
   pppoe_password: new RegExp(CUSTOMER_ACCESS_PATTERNS.pppoePassword),
   wifi_ssid: new RegExp(CUSTOMER_ACCESS_PATTERNS.wifiSsid),
+  wifi_ssid_5g: new RegExp(CUSTOMER_ACCESS_PATTERNS.wifiSsid5g),
   wifi_password: new RegExp(CUSTOMER_ACCESS_PATTERNS.wifiPassword),
 };
 const SECRET_VARS = new Set<string>(["pppoe_password", "wifi_password"]);
@@ -144,7 +146,7 @@ export function redactSecrets(text: string): string {
   return text.replace(/(\bwpakey\s+|\bkey:|pppoe\s+pwd\s*:\s*)\S+/gi, "$1***");
 }
 
-const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil", pppoe_user: "cliente", pppoe_password: "senha-exemplo", wifi_ssid: "rede", wifi_password: "senha-exemplo" };
+const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil", pppoe_user: "cliente", pppoe_password: "senha-exemplo", wifi_ssid: "rede", wifi_ssid_5g: "rede_5G", wifi_password: "senha-exemplo" };
 
 /** Problemas que impedem ligar descobertas ou um tipo de escrita. Lista vazia = pode ligar. */
 export function checkWriteSettings(c: WriteSettingsInput): string[] {
@@ -206,7 +208,7 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
     if ([...writes.map(([, v]) => v), c.OLT_READ_SERVICE_ROUTER, c.OLT_READ_SERVICE_ROUTER_EXPECT, c.OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5, c.OLT_READ_SERVICE_ROUTER_EXPECT_2G].some((v) => v.trim())) {
       const filled = writes.filter(([, v]) => v.trim());
       if (filled.length === 0) problems.push(`CAP_PROVISION exige ${writes.map(([k]) => k).join(" ou ")}.`);
-      for (const [key, value] of filled) need("CAP_PROVISION", key, value, ["onu", "pppoe_user", "pppoe_password"]);
+      for (const [key, value] of filled) need("CAP_PROVISION", key, value, ["onu", "pppoe_user", "pppoe_password", ...(key === "OLT_WRITE_SERVICE_ROUTER_2G" ? [] : ["wifi_ssid_5g"])]);
       need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER", c.OLT_READ_SERVICE_ROUTER, ["onu"]);
       need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER_EXPECT", c.OLT_READ_SERVICE_ROUTER_EXPECT, [], true);
       for (const key of ["OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5", "OLT_READ_SERVICE_ROUTER_EXPECT_2G"] as const) if (c[key].trim()) need("CAP_PROVISION", key, c[key], [], true);

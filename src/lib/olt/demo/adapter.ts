@@ -563,7 +563,7 @@ export function createDemoApi(seedNow?: number): OltApi {
         throw new ApiError(400, "serial_mismatch", "O serial digitado não confere com o alvo.");
       // O acesso do cliente só é aceito (e exigido) nos perfis "router"; a demonstração não o guarda.
       if (p.requiresCustomerAccess) {
-        const problem = customerAccessProblem(req.customer);
+        const problem = customerAccessProblem(req.customer, s.profiles.find((x) => x.id === p.profile?.id)?.wifiRadio ?? null);
         if (problem) throw new ApiError(400, "customer_required", problem);
       } else if (req.customer) throw new ApiError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");
       if (req.label !== undefined) {

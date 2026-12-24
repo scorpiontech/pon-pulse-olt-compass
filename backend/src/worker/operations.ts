@@ -102,7 +102,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
     // O perfil pode fixar o tipo da autorização (ex.: HG6145E no lugar do 5506-SFU sugerido pela OLT).
     model: authorizeType(op.target.model, op.onu_type),
     ...(op.vlan ? { vlan: op.vlan, lan: op.lan_port, vlan_mode: op.vlan_mode, line_profile: op.line_profile } : {}),
-    ...(customer ? { pppoe_user: customer.pppoeUser, pppoe_password: customer.pppoePassword, wifi_ssid: customer.wifiSsid, wifi_password: customer.wifiPassword } : {}),
+    ...(customer ? { pppoe_user: customer.pppoeUser, pppoe_password: customer.pppoePassword, wifi_ssid: customer.wifiSsid, wifi_ssid_5g: customer.wifiSsid5g ?? customer.wifiSsid, wifi_password: customer.wifiPassword } : {}),
   };
   const serial = op.serial as string;
   const onuId = op.onu_number as number;

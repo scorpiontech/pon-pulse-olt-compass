@@ -182,6 +182,8 @@ export interface CustomerAccess {
   pppoeUser: string;
   pppoePassword: string;
   wifiSsid: string;
+  /** Nome independente do 5 GHz; exigido nos perfis dual band. */
+  wifiSsid5g?: string;
   wifiPassword: string;
 }
 /** Formato aceito em cada campo: sem espaços nem caracteres que a CLI da OLT interpreta. */
@@ -189,24 +191,28 @@ export const CUSTOMER_ACCESS_PATTERNS = {
   pppoeUser: "^[A-Za-z0-9._@-]{1,64}$",
   pppoePassword: "^[A-Za-z0-9._@+=%:*$-]{1,64}$",
   wifiSsid: "^[A-Za-z0-9._-]{1,32}$",
+  wifiSsid5g: "^[A-Za-z0-9._-]{1,32}$",
   wifiPassword: "^[A-Za-z0-9._@+=%:*$-]{8,63}$",
 } as const satisfies Record<keyof CustomerAccess, string>;
 export const CUSTOMER_ACCESS_LABELS = {
   pppoeUser: "Usuário PPPoE",
   pppoePassword: "Senha PPPoE",
-  wifiSsid: "Nome da rede Wi-Fi",
+  wifiSsid: "Nome da rede Wi-Fi 2,4 GHz",
+  wifiSsid5g: "Nome da rede Wi-Fi 5 GHz",
   wifiPassword: "Senha do Wi-Fi",
 } as const satisfies Record<keyof CustomerAccess, string>;
 export const CUSTOMER_ACCESS_HINTS = {
   pppoeUser: "Até 64 caracteres: letras, números e . _ @ -",
   pppoePassword: "Até 64 caracteres, sem espaços: letras, números e . _ @ + = % : * $ -",
   wifiSsid: "Até 32 caracteres, sem espaços: letras, números e . _ -",
+  wifiSsid5g: "Até 32 caracteres, sem espaços: letras, números e . _ -",
   wifiPassword: "De 8 a 63 caracteres, sem espaços: letras, números e . _ @ + = % : * $ -",
 } as const satisfies Record<keyof CustomerAccess, string>;
 
-/** Primeiro problema no acesso do cliente, ou null quando os quatro campos são aceitos. */
-export function customerAccessProblem(c: Partial<Record<keyof CustomerAccess, unknown>> | null | undefined): string | null {
+/** Primeiro problema no acesso do cliente, ou null quando os campos exigidos pelo rádio são aceitos. */
+export function customerAccessProblem(c: Partial<Record<keyof CustomerAccess, unknown>> | null | undefined, radio?: WifiRadio | null): string | null {
   for (const key of Object.keys(CUSTOMER_ACCESS_PATTERNS) as (keyof CustomerAccess)[]) {
+    if (key === "wifiSsid5g" && (radio === "single_2g" || (radio === undefined && c?.wifiSsid5g === undefined))) continue;
     const v = c?.[key];
     if (typeof v !== "string" || !new RegExp(CUSTOMER_ACCESS_PATTERNS[key]).test(v)) return `${CUSTOMER_ACCESS_LABELS[key]} inválido. ${CUSTOMER_ACCESS_HINTS[key]}.`;
   }
@@ -244,7 +250,7 @@ export interface ServiceVlanInput {
   ponId: string | null;
 }
 /** Primeiro problema no cadastro de uma VLAN, ou null. */
-export function serviceVlanProblem(input: Partial<Record<keyof ServiceVlanInput, unknown>> | null | undefined): string | null {
+export function serviceVlanProblem(input: Partial<Record<keyof ServiceVlanInput, unknown>> | null | undefined, radio?: WifiRadio | null): string | null {
   const v = input?.vlan;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 4094) return "Informe uma VLAN entre 1 e 4094.";
   const d = input?.description;

@@ -12,12 +12,12 @@ import { getApi, IS_DEMO } from "@/lib/olt/client";
 import { fmtDateTime } from "@/lib/olt/format";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
 import { q } from "@/lib/olt/queries";
-import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, profileServiceLabel, resolveServiceVlan, vlanChoicesFor } from "@/lib/olt/types";
+import { onuLabelProblem, CUSTOMER_ACCESS_HINTS, CUSTOMER_ACCESS_LABELS, CUSTOMER_ACCESS_PATTERNS, customerAccessProblem, wifiRadioOf, profileServiceLabel, resolveServiceVlan, vlanChoicesFor } from "@/lib/olt/types";
 import type { CustomerAccess, DemoOutcome, OperationKind, OperationPreview, OperationPreviewRequest } from "@/lib/olt/types";
 
 const KIND_LABEL: Record<OperationKind, string> = { provision: "Provisionar ONU", deprovision: "Desprovisionar ONU" };
 const STEP_KIND = { read: "Leitura", write: "Escrita", verify: "Verificação" } as const;
-const EMPTY_CUSTOMER: CustomerAccess = { pppoeUser: "", pppoePassword: "", wifiSsid: "", wifiPassword: "" };
+const EMPTY_CUSTOMER: CustomerAccess = { pppoeUser: "", pppoePassword: "", wifiSsid: "", wifiSsid5g: "", wifiPassword: "" };
 const CUSTOMER_FIELDS = Object.keys(CUSTOMER_ACCESS_LABELS) as (keyof CustomerAccess)[];
 
 interface Props {
@@ -157,7 +157,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
           previewToken: d.preview.previewToken,
           ...(kind === "provision" ? { label: label.trim() } : {}),
           ...(d.preview.requiresSerialConfirmation ? { confirmSerial } : {}),
-          ...(d.preview.requiresCustomerAccess ? { customer } : {}),
+          ...(d.preview.requiresCustomerAccess ? { customer: radio === "single_2g" ? { pppoeUser: customer.pppoeUser, pppoePassword: customer.pppoePassword, wifiSsid: customer.wifiSsid, wifiPassword: customer.wifiPassword } : customer } : {}),
         },
         d.key,
       );
@@ -184,7 +184,8 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
         : null;
   const p = draft?.preview;
   const serialOk = !p?.requiresSerialConfirmation || confirmSerial.trim().toUpperCase() === p.target.serial;
-  const customerOk = !p?.requiresCustomerAccess || customerAccessProblem(customer) === null;
+  const radio = profile ? wifiRadioOf(profile.serviceType, profile.wifiRadio) : undefined;
+  const customerOk = !p?.requiresCustomerAccess || customerAccessProblem(customer, radio) === null;
 
   return (
     <Panel
@@ -404,11 +405,11 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                 <fieldset className="space-y-3 rounded-md border p-3">
                   <legend className="px-1 text-sm font-medium">Acesso do cliente</legend>
                   <p className="text-xs text-muted-foreground">
-                    A OLT grava estes dados na ONT. As senhas não ficam guardadas no painel nem aparecem no histórico da operação.
+                    Digite o nome de cada banda; a senha do Wi-Fi é compartilhada. A OLT grava estes dados na ONT. As senhas não ficam guardadas no painel nem aparecem no histórico da operação.
                   </p>
                   <div className="grid gap-3 md:grid-cols-2">
-                    {CUSTOMER_FIELDS.map((f) => {
-                      const bad = customer[f] !== "" && !new RegExp(CUSTOMER_ACCESS_PATTERNS[f]).test(customer[f]);
+                    {CUSTOMER_FIELDS.filter((f) => f !== "wifiSsid5g" || radio !== "single_2g").map((f) => {
+                      const bad = (customer[f] ?? "") !== "" && !new RegExp(CUSTOMER_ACCESS_PATTERNS[f]).test(customer[f] ?? "");
                       return (
                         <div key={f} className="space-y-1.5">
                           <Label htmlFor={`wz-${f}`}>{CUSTOMER_ACCESS_LABELS[f]}</Label>
@@ -419,7 +420,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                             autoComplete="off"
                             aria-invalid={bad}
                             aria-describedby={`wz-${f}-hint`}
-                            value={customer[f]}
+                            value={customer[f] ?? ""}
                             onChange={(e) => setCustomer((c) => ({ ...c, [f]: e.target.value }))}
                           />
                           <p id={`wz-${f}-hint`} className={bad ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>

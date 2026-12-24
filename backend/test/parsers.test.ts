@@ -227,12 +227,12 @@ const ENV_EXAMPLE = readFileSync(path.join(dir("real"), "../../../deploy/env/wor
 const envValue = (name: string) => (new RegExp(`^${name}='(.+)'$`, "m").exec(ENV_EXAMPLE) ?? [])[1] ?? "";
 const ROUTER_EXPECT = envValue("OLT_READ_SERVICE_ROUTER_EXPECT");
 const ROUTER_EXPECT_2G = envValue("OLT_READ_SERVICE_ROUTER_EXPECT_2G");
-const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "FIBER_ONT_2.4" };
+const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "FIBER_ONT_2.4", wifi_ssid_5g: "FIBER_ONT_5G" };
 /**
  * "show onu running-config" de 2026-12-23 (duas bandas, IPv4 e IPv6). Na bancada o operador deu um
- * nome a cada banda; o painel envia um só, então aqui o nome do 5 GHz é igualado ao do 2,4 GHz.
+ * nome a cada banda; o painel agora confere cada um separadamente.
  */
-const dualConfig = () => real("show-onu-running-config.1-1-3.2026-12-23.txt").replace("ssid enable FIBER_ONT_5G ", "ssid enable FIBER_ONT_2.4 ");
+const dualConfig = () => real("show-onu-running-config.1-1-3.2026-12-23.txt");
 /** As duas leituras de OLT_READ_SERVICE_ROUTER, na ordem em que o worker as junta (a WAN é a captura de 2026-12-22). */
 const routerRead = () => `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${dualConfig()}\n`;
 
@@ -252,7 +252,8 @@ describe("serviço roteado (ONT Fiberhome) — capturas de 2026-12-22 e 2026-12-
     // IPv6 desligado (a linha existe sempre, com "ipv4"), 5 GHz desligado ou com outro nome: não aprova.
     expect(ok({}, t.replace("ip-stack-mode both", "ip-stack-mode ipv4"))).toBe(false);
     expect(ok({}, t.replace("serv-no 2 wifi enable", "serv-no 2 wifi disable"))).toBe(false);
-    expect(ok({}, `${real("show-onu-wan-service.1-1-3.2026-12-22.txt")}\n${real("show-onu-running-config.1-1-3.2026-12-23.txt")}\n`)).toBe(false);
+    expect(ok({ wifi_ssid_5g: "Outro_5G" })).toBe(false);
+    expect(ok({}, t.replace("ssid enable FIBER_ONT_5G ", "ssid enable FIBER_ONT_2.4 "))).toBe(false);
     expect(ok({ onu: 2 })).toBe(false);
     expect(ok({}, t.replace("wan connect type: route", "wan connect type: bridge"))).toBe(false);
     expect(ok({}, t.replace("serv-no 1 wifi enable", "serv-no 1 wifi disable"))).toBe(false);

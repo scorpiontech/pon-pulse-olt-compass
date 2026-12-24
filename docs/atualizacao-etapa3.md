@@ -229,3 +229,9 @@ prefixo delegado; todos os comandos aceitos e gravados pela OLT. **Não comprova
 continuou transmitindo o nome antigo no 5 GHz depois de reiniciar e de voltar ao padrão de
 fábrica. A leitura da OLT prova o que a OLT guardou, não o que a ONT transmite: confira no
 celular antes de usar em cliente.
+
+## Nomes independentes por banda (0.7.1)
+
+O painel pede `wifiSsid` para 2,4 GHz e `wifiSsid5g` para 5 GHz; a senha permanece compartilhada. Perfis de banda única não pedem o segundo nome.
+Atualize painel e API juntos e, antes de iniciar o worker, substitua as seis linhas `OLT_*_SERVICE_ROUTER*` pelas do exemplo do pacote. As escritas e as leituras do `serv-no 2` usam `{wifi_ssid_5g}`; as do `serv-no 1` continuam com `{wifi_ssid}`. Uma sequência dual band antiga é recusada ao iniciar, evitando ignorar o nome do 5 GHz. Não há nova migração além da 006 da versão 0.7.0.
+A leitura confirma o nome guardado na OLT, não o nome transmitido pela ONT; a validação no equipamento continua necessária.

@@ -65,7 +65,7 @@ apagadas do banco quando a operação termina.
 
 Regras das sequências: comandos separados por `;` (inclua a entrada e a saída do contexto
 da PON quando o comando exigir); marcadores aceitos `{frame} {slot} {pon} {onu} {serial}
-{model} {vlan} {lan} {vlan_mode} {line_profile}` (e `{pppoe_user} {pppoe_password} {wifi_ssid}
+{model} {vlan} {lan} {vlan_mode} {line_profile}` (e `{pppoe_user} {pppoe_password} {wifi_ssid} {wifi_ssid_5g}
 {wifi_password}` no serviço `router`); `_EXPECT` é expressão regular e pode usar
 os mesmos marcadores (ex.: o ONU-ID e a VLAN do alvo). Uma sequência de autorização ou
 remoção sem o marcador do alvo é recusada na partida do worker, assim como qualquer

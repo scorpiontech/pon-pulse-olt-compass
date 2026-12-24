@@ -37,7 +37,7 @@ const WRITE_ENV = {
 };
 // Tipos de serviço opcionais (também sintéticos).
 const ROUTER_ENV = {
-  OLT_WRITE_SERVICE_ROUTER: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};onu wifi5g {onu} ssid {wifi_ssid} key {wifi_password};exit",
+  OLT_WRITE_SERVICE_ROUTER: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};onu wifi {onu} ssid {wifi_ssid} key {wifi_password};onu wifi5g {onu} ssid {wifi_ssid_5g} key {wifi_password};exit",
   OLT_READ_SERVICE_ROUTER: "show onu wan {pon} {onu}",
   OLT_READ_SERVICE_ROUTER_EXPECT: "^onu {onu} pppoe {pppoe_user}$",
 };
@@ -50,7 +50,7 @@ const VEIP_ENV = {
   OLT_READ_SERVICE_VEIP: "show onu veip {pon} {onu}",
   OLT_READ_SERVICE_VEIP_EXPECT: "^onu {onu} veip {vlan}$",
 };
-const CUSTOMER = { pppoeUser: "cliente.teste@gtech", pppoePassword: "Pppoe$Segredo-1", wifiSsid: "Casa_Teste", wifiPassword: "Wifi$Segredo-2" };
+const CUSTOMER = { pppoeUser: "cliente.teste@gtech", pppoePassword: "Pppoe$Segredo-1", wifiSsid: "Casa_Teste", wifiSsid5g: "Casa_Teste_5G", wifiPassword: "Wifi$Segredo-2" };
 const workerCfg = (over: Record<string, string> = {}): WorkerConfig => loadWorkerConfig({ ...WRITE_ENV, CAP_PROVISION: "true", CAP_DEPROVISION: "true", ...over });
 
 /** OLT sintética em memória: mantém whitelist, descobertas, serviços e gravação, com falhas injetáveis. */
@@ -161,6 +161,9 @@ describe("sequências e liberação de escrita", () => {
     expect(() => workerCfg({ OLT_WRITE_DEAUTHORIZE: "no whitelist all" })).toThrow(/\{onu\}/);
     expect(() => workerCfg({ CAP_DISCOVERY: "false" })).toThrow(/CAP_DISCOVERY/);
     expect(checkWriteSettings(workerCfg())).toEqual([]);
+  });
+  it("sequência dual band antiga não pode ignorar o nome digitado para o 5 GHz", () => {
+    expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: ROUTER_ENV.OLT_WRITE_SERVICE_ROUTER.replace("{wifi_ssid_5g}", "{wifi_ssid}") })).toThrow(/wifi_ssid_5g/);
   });
   it("valores do alvo são validados antes de montar o comando", () => {
     const v = { frame: 1, slot: 1, pon: 3, onu: 5, serial: "SYNT00000A01", model: "ONU-B1" };
@@ -788,7 +791,7 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         expect(dual.services.join(" ")).toMatch(/Wi-Fi 6 em 2,4 e 5 GHz/);
         const opDual = (await post("/operations", operator, { previewToken: dual.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
         expect(await run(opDual.id, deps(env))).toBe("succeeded");
-        expect(olt.sent).toContain(`onu wifi5g ${opDual.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
+        expect(olt.sent).toContain(`onu wifi5g ${opDual.target.onuId} ssid ${CUSTOMER.wifiSsid5g} key ${CUSTOMER.wifiPassword}`);
       });
 
       it("perfil com tipo de autorização: a ONU é autorizada com o tipo do perfil, não com o que a OLT sugeriu", async () => {
@@ -831,7 +834,7 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         expect(p.requiresCustomerAccess).toBe(true);
         expect(JSON.stringify(p)).not.toMatch(/wan-cfg/);
         expect((await post("/operations", operator, { previewToken: p.previewToken }, { "idempotency-key": key() })).json().error.code).toBe("customer_required");
-        for (const bad of [{ wifiPassword: "curta" }, { pppoePassword: "duas palavras" }, { wifiSsid: "Casa;reboot" }, { pppoeUser: "" }])
+        for (const bad of [{ wifiSsid5g: "" }, { wifiSsid5g: "Casa;reboot" }, { wifiPassword: "curta" }, { pppoePassword: "duas palavras" }, { wifiSsid: "Casa;reboot" }, { pppoeUser: "" }])
           expect((await post("/operations", operator, { previewToken: p.previewToken, customer: { ...CUSTOMER, ...bad } }, { "idempotency-key": key() })).json().error.code).toBe("customer_required");
         expect((await t.db.query("select count(*)::int as n from operations where serial = 'SYNT00000G02'")).rows[0].n).toBe(0);
         const bridge = await previewProvision(operator, await discover("SYNT00000G03"));
@@ -852,7 +855,7 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         expect(olt.sent).toContain(`onu wifi ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
         expect(olt.wan.get(op.target.onuId)).toBe(CUSTOMER.pppoeUser);
         // Perfil criado antes da escolha do rádio: continua na sequência de duas bandas.
-        expect(olt.sent).toContain(`onu wifi5g ${op.target.onuId} ssid ${CUSTOMER.wifiSsid} key ${CUSTOMER.wifiPassword}`);
+        expect(olt.sent).toContain(`onu wifi5g ${op.target.onuId} ssid ${CUSTOMER.wifiSsid5g} key ${CUSTOMER.wifiPassword}`);
         // ...e nada gravado no banco ou devolvido pela API traz as senhas.
         const row = await opRow(op.id);
         expect(row.customer).toBeNull();

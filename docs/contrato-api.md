@@ -80,7 +80,7 @@ Num perfil `router`, `Profile.wifiRadio` diz o rádio Wi-Fi da ONT (`dual_wifi6`
 `Profile.onuType` é o tipo com que a ONU é autorizada na OLT quando o perfil o fixa; `null` usa o
 tipo informado na descoberta. A regra é `authorizeType`, e a prévia avisa quando os dois diferem.
 A prévia de um perfil `router` traz `requiresCustomerAccess: true`; a confirmação precisa
-então do campo `customer` (`pppoeUser`, `pppoePassword`, `wifiSsid`, `wifiPassword`, nos
+então do campo `customer` (`pppoeUser`, `pppoePassword`, `wifiSsid` (2,4 GHz), `wifiSsid5g` (obrigatório em dual band), `wifiPassword` (compartilhada), nos
 formatos de `CUSTOMER_ACCESS_PATTERNS`). Esses dados nunca vão na prévia, nunca são
 devolvidos e são apagados do servidor quando a operação termina; nas etapas, as senhas
 aparecem como `***`. Um perfil cujo tipo não tem sequência configurada no worker vem com
