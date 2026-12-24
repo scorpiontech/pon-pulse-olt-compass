@@ -7,7 +7,7 @@ import { assertSafeCommand, TelnetSession } from "../driver/telnet.js";
 import { ensureOlt } from "../olt.js";
 import { applySyslog } from "./alarms.js";
 import { capabilitiesFor, publishCapabilities } from "./capabilities.js";
-import { collectHealth, collectInventory, collectOnuOptics, opticsSweepTargets, runMaintenance, SOURCES, UplinkCollector } from "./collectors.js";
+import { collectDiscoveries, collectHealth, collectInventory, collectOnuOptics, opticsSweepTargets, runMaintenance, SOURCES, UplinkCollector } from "./collectors.js";
 import { nextOperation, runOperation, type OperationDeps } from "./operations.js";
 import { OltQueue } from "./queue.js";
 import { Scheduler, type CollectorDef } from "./scheduler.js";
@@ -104,6 +104,11 @@ async function pollJobs() {
   for (const job of jobs) {
     void queue
       .push("high", async () => {
+        if (job.kind === "discovery_refresh") {
+          if (!cfg.CAP_DISCOVERY) throw new Error("Descoberta desligada na configuração local.");
+          await withDriver((driver) => collectDiscoveries(db, oltId, driver));
+          return;
+        }
         if (job.kind !== "optics_refresh" || !cfg.CAP_OPTICS) throw new Error("Tipo de tarefa não suportado ou capacidade desligada.");
         const r = await withDriver((driver) => collectOnuOptics(db, driver, Number(job.payload.onuId)));
         if (!r.ok) throw new Error(r.error ?? "Falha na coleta.");

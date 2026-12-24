@@ -131,6 +131,27 @@ describe.skipIf(!TEST_DB)("API local", () => {
     });
   });
 
+  describe("descoberta sob demanda", () => {
+    it("recusa visualizador e capacidade desligada", async () => {
+      expect((await post("/api/v1/discoveries/refresh", await signIn("leitor"))).statusCode).toBe(403);
+      expect((await post("/api/v1/discoveries/refresh", await signIn("operador"))).statusCode).toBe(409);
+    });
+    it("enfileira leitura com prioridade, acompanha conclusão e limita repetição", async () => {
+      await t.db.query("insert into capabilities (olt_id,id,position,label,kind,state) values ($1,'discoveries',0,'Descobertas','read','verified') on conflict (olt_id,id) do update set state='verified'", [t.oltId]);
+      const s = await signIn("operador");
+      const timer = setInterval(() => void t.db.query("update jobs set status='done', started_at=now(), finished_at=now() where kind='discovery_refresh' and status='queued'"), 20);
+      try {
+        const res = await post("/api/v1/discoveries/refresh", s);
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json().status).toBe("completed");
+        const job = (await t.db.query("select * from jobs where kind='discovery_refresh' order by id desc limit 1")).rows[0];
+        expect(job.priority).toBe(10);
+        expect(job.requested_by).toBe("operador");
+        expect((await post("/api/v1/discoveries/refresh", s)).statusCode).toBe(429);
+      } finally { clearInterval(timer); }
+    });
+  });
+
   describe("identificação local", () => {
     let onu: number;
     beforeAll(async () => {

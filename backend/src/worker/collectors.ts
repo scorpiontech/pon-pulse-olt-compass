@@ -106,6 +106,25 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
   return result;
 }
 
+/** Descoberta sob demanda não altera inventário nem estado das ONUs autorizadas. */
+export async function collectDiscoveries(db: Db, oltId: number, driver: Pick<An6001Driver, "discoveries">): Promise<void> {
+  const pons = (await db.query("select id, number from pon_ports where olt_id = $1 order by number", [oltId])).rows;
+  // Só reconcilia quando todas as respostas forem válidas: falha nunca limpa a lista.
+  const readings: { pon: (typeof pons)[number]; found: Awaited<ReturnType<An6001Driver["discoveries"]>> }[] = [];
+  for (const pon of pons) readings.push({ pon, found: await driver.discoveries(pon.number) });
+  await tx(db, async (c) => {
+    for (const { pon, found } of readings) {
+      const authorized = (await c.query("select serial from onus where olt_id = $1 and pon_id = $2 and removed_at is null", [oltId, pon.id])).rows;
+      const pending = found.filter((d) => !authorized.some((o) => o.serial === d.phyId));
+      await c.query("update discoveries set gone_at = now() where olt_id = $1 and pon_id = $2 and gone_at is null and serial <> all($3)", [oltId, pon.id, pending.map((d) => d.phyId)]);
+      for (const d of pending) {
+        const hit = await c.query("update discoveries set last_seen_at = now(), model = $3, pon_id = $4 where olt_id = $1 and serial = $2 and gone_at is null", [oltId, d.phyId, d.model, pon.id]);
+        if (!hit.rowCount) await c.query("insert into discoveries (olt_id, serial, model, pon_id) values ($1, $2, $3, $4)", [oltId, d.phyId, d.model, pon.id]);
+      }
+    }
+  });
+}
+
 // ---- Óptica ----
 
 export interface OpticsOutcome {

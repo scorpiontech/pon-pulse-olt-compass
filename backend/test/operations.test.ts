@@ -202,11 +202,11 @@ describe("sequências e liberação de escrita", () => {
   });
   it("ONT roteada: cada rádio Wi-Fi tem a sua sequência e só o que está configurado fica liberado", () => {
     const state = (over: Record<string, string>) => Object.fromEntries(capabilitiesFor(workerCfg(over)).filter((c) => c.id.startsWith("service_router")).map((c) => [c.id, c.state]));
-    expect(state({ ...ROUTER_ENV })).toEqual({ service_router: "verified", service_router_wifi5: "disabled", service_router_2g: "disabled" });
+    expect(state({ ...ROUTER_ENV })).toEqual({ service_router_manual: "disabled", service_router: "verified", service_router_wifi5: "disabled", service_router_2g: "disabled" });
     // Só a banda única configurada (a leitura é a mesma): o Wi-Fi 6 de duas bandas continua bloqueado.
     const only2g = { ...ROUTER_ENV, ...ROUTER_2G_ENV, OLT_WRITE_SERVICE_ROUTER: "" };
-    expect(state(only2g)).toEqual({ service_router: "disabled", service_router_wifi5: "disabled", service_router_2g: "verified" });
-    expect(state({ ...ROUTER_ENV, ...ROUTER_2G_ENV, OLT_WRITE_SERVICE_ROUTER_WIFI5: ROUTER_ENV.OLT_WRITE_SERVICE_ROUTER })).toEqual({ service_router: "verified", service_router_wifi5: "verified", service_router_2g: "verified" });
+    expect(state(only2g)).toEqual({ service_router_manual: "disabled", service_router: "disabled", service_router_wifi5: "disabled", service_router_2g: "verified" });
+    expect(state({ ...ROUTER_ENV, ...ROUTER_2G_ENV, OLT_WRITE_SERVICE_ROUTER_WIFI5: ROUTER_ENV.OLT_WRITE_SERVICE_ROUTER })).toEqual({ service_router_manual: "disabled", service_router: "verified", service_router_wifi5: "verified", service_router_2g: "verified" });
     // Leitura sem nenhuma sequência de escrita, ou sequência sem o login do cliente, não liga.
     expect(() => workerCfg({ ...ROUTER_ENV, OLT_WRITE_SERVICE_ROUTER: "" })).toThrow(/OLT_WRITE_SERVICE_ROUTER ou OLT_WRITE_SERVICE_ROUTER_WIFI5 ou OLT_WRITE_SERVICE_ROUTER_2G/);
     expect(() => workerCfg({ ...only2g, OLT_WRITE_SERVICE_ROUTER_2G: "onu wan-cfg {onu} vlan {vlan}" })).toThrow(/OLT_WRITE_SERVICE_ROUTER_2G precisa conter \{pppoe_user\}/);
@@ -792,6 +792,23 @@ describe.skipIf(!TEST_DB)("operações de escrita", () => {
         const opDual = (await post("/operations", operator, { previewToken: dual.previewToken, customer: CUSTOMER }, { "idempotency-key": key() })).json();
         expect(await run(opDual.id, deps(env))).toBe("succeeded");
         expect(olt.sent).toContain(`onu wifi5g ${opDual.target.onuId} ssid ${CUSTOMER.wifiSsid5g} key ${CUSTOMER.wifiPassword}`);
+      });
+
+      it("perfil manual: confirma só PPPoE e não envia nenhum comando Wi-Fi", async () => {
+        const id = (await t.db.query("insert into profiles (name) values ('HG6145D manual') returning id")).rows[0].id;
+        await t.db.query("insert into profile_versions (profile_id, version, models, auth_mode, vlan_mode, vlan, lan_port, homologation, homologation_note, thresholds, service_type, wifi_radio) values ($1, 1, '{ONU-B1}', 'Whitelist física (PHY-ID)', 'tag', 2003, 1, 'approved', 'teste sintético', '{}', 'router', 'manual')", [id]);
+        const env = { OLT_READ_SERVICE_ROUTER: ROUTER_ENV.OLT_READ_SERVICE_ROUTER, OLT_WRITE_SERVICE_ROUTER_MANUAL: "interface pon {frame}/{slot}/{pon};onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password};exit", OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL: ROUTER_ENV.OLT_READ_SERVICE_ROUTER_EXPECT };
+        await enable(env);
+        const p = await previewWith(id, "SYNT00000M01");
+        expect(p.blockedReason).toBeNull();
+        const response = await post("/operations", operator, { previewToken: p.previewToken, customer: { pppoeUser: CUSTOMER.pppoeUser, pppoePassword: CUSTOMER.pppoePassword } }, { "idempotency-key": key() });
+        expect(response.statusCode, response.body).toBe(201);
+        const op = response.json();
+        expect(await run(op.id, deps(env))).toBe("succeeded");
+        expect(olt.sent.some((cmd) => cmd.startsWith("onu wan-cfg"))).toBe(true);
+        expect(olt.sent.some((cmd) => /wifi/i.test(cmd))).toBe(false);
+        expect((await opRow(op.id)).customer).toBeNull();
+        expect(() => workerCfg({ ...env, OLT_WRITE_SERVICE_ROUTER_MANUAL: env.OLT_WRITE_SERVICE_ROUTER_MANUAL + ";onu wifi {onu}" })).toThrow(/não pode conter comandos Wi-Fi/);
       });
 
       it("perfil com tipo de autorização: a ONU é autorizada com o tipo do perfil, não com o que a OLT sugeriu", async () => {

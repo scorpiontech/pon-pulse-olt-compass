@@ -157,7 +157,7 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
           previewToken: d.preview.previewToken,
           ...(kind === "provision" ? { label: label.trim() } : {}),
           ...(d.preview.requiresSerialConfirmation ? { confirmSerial } : {}),
-          ...(d.preview.requiresCustomerAccess ? { customer: radio === "single_2g" ? { pppoeUser: customer.pppoeUser, pppoePassword: customer.pppoePassword, wifiSsid: customer.wifiSsid, wifiPassword: customer.wifiPassword } : customer } : {}),
+          ...(d.preview.requiresCustomerAccess ? { customer: radio === "manual" ? { pppoeUser: customer.pppoeUser, pppoePassword: customer.pppoePassword, wifiSsid: "", wifiPassword: "" } : radio === "single_2g" ? { pppoeUser: customer.pppoeUser, pppoePassword: customer.pppoePassword, wifiSsid: customer.wifiSsid, wifiPassword: customer.wifiPassword } : customer } : {}),
         },
         d.key,
       );
@@ -405,10 +405,10 @@ export function OperationWizard({ kind, discoveryId, onuId, onTarget, onCancel }
                 <fieldset className="space-y-3 rounded-md border p-3">
                   <legend className="px-1 text-sm font-medium">Acesso do cliente</legend>
                   <p className="text-xs text-muted-foreground">
-                    Digite o nome de cada banda; a senha do Wi-Fi é compartilhada. A OLT grava estes dados na ONT. As senhas não ficam guardadas no painel nem aparecem no histórico da operação.
+                    {radio === "manual" ? "Informe apenas o acesso PPPoE. O Wi-Fi e a ACL de acesso remoto devem ser preparados na ONT; nenhum comando Wi-Fi será enviado pela OLT." : "Digite o nome de cada banda; a senha do Wi-Fi é compartilhada. A OLT grava estes dados na ONT."} As senhas não ficam guardadas no painel nem aparecem no histórico da operação.
                   </p>
                   <div className="grid gap-3 md:grid-cols-2">
-                    {CUSTOMER_FIELDS.filter((f) => f !== "wifiSsid5g" || radio !== "single_2g").map((f) => {
+                    {CUSTOMER_FIELDS.filter((f) => radio === "manual" ? !f.startsWith("wifi") : f !== "wifiSsid5g" || radio !== "single_2g").map((f) => {
                       const bad = (customer[f] ?? "") !== "" && !new RegExp(CUSTOMER_ACCESS_PATTERNS[f]).test(customer[f] ?? "");
                       return (
                         <div key={f} className="space-y-1.5">

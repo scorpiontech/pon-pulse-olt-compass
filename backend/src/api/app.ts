@@ -445,6 +445,27 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     };
   });
 
+  app.post("/api/v1/discoveries/refresh", { preHandler: guard("operator", "forçar descoberta") }, async (req) => {
+    const off = offReason(await capabilities(), "discoveries");
+    if (off) throw new HttpError(409, "capability_disabled", `Descoberta indisponível: ${off}`);
+    const job = await tx(db, async (c) => {
+      // Serializa solicitações concorrentes por OLT, inclusive entre operadores.
+      await c.query("select pg_advisory_xact_lock(727003, $1)", [oltId]);
+      const last = (await c.query("select status, extract(epoch from now() - created_at) as age from jobs where olt_id = $1 and kind = 'discovery_refresh' order by id desc limit 1", [oltId])).rows[0];
+      if (last && (last.age < 30 || last.status === "queued" || last.status === "running"))
+        throw new HttpError(429, "refresh_limited", "Aguarde a descoberta em andamento e pelo menos 30 segundos entre solicitações.");
+      return (await c.query("insert into jobs (olt_id, kind, priority, requested_by) values ($1, 'discovery_refresh', 10, $2) returning id, created_at", [oltId, req.auth?.user.name])).rows[0] as Row;
+    });
+    await audit(req, "discoveries.refresh", null, "queued", { jobId: job.id });
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
+      const done = (await db.query("select status, error, finished_at from jobs where id = $1", [job.id])).rows[0] as Row;
+      if (done.status === "done" || done.status === "failed") return { status: done.status === "done" ? "completed" : "failed", queuedAt: job.created_at.toISOString(), completedAt: done.finished_at.toISOString(), reason: done.error ?? null };
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return { status: "queued", queuedAt: job.created_at.toISOString(), completedAt: null, reason: "Descoberta ainda na fila da OLT; a lista será atualizada quando a leitura terminar." };
+  });
+
   // ---- Alarmes ----
   app.get("/api/v1/alarms", read, async (req) => {
     const q = z
@@ -683,7 +704,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
     if (typeof key !== "string" || !/^[\w-]{8,128}$/.test(key)) throw new HttpError(400, "invalid_request", "Cabeçalho Idempotency-Key ausente ou inválido.");
     const text = z.string().max(64);
     const body = z
-      .strictObject({ label: z.string().refine((v) => onuLabelProblem(v) === null, "Identificação inválida: uma linha de até 200 caracteres.").transform((v) => v.trim()).optional(), previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text, wifiSsid5g: text.optional(), wifiPassword: text }).optional() })
+      .strictObject({ label: z.string().refine((v) => onuLabelProblem(v) === null, "Identificação inválida: uma linha de até 200 caracteres.").transform((v) => v.trim()).optional(), previewToken: z.string().min(1).max(128), confirmSerial: z.string().max(64).optional(), customer: z.strictObject({ pppoeUser: text, pppoePassword: text, wifiSsid: text.optional().default(""), wifiSsid5g: text.optional(), wifiPassword: text.optional().default("") }).optional() })
       .parse(req.body);
     const hash = tokenHash(body.previewToken);
     const view = async (id: number) => {
@@ -743,6 +764,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
           // PPPoE e Wi-Fi do cliente só entram (e são exigidos) nos perfis "router".
           if (latest.service_type === "router") {
             const problem = customerAccessProblem(body.customer, latest.wifi_radio ?? null);
+            if (!problem && latest.wifi_radio === "manual" && body.customer) { body.customer.wifiSsid = ""; body.customer.wifiPassword = ""; delete body.customer.wifiSsid5g; }
             if (problem) throw new HttpError(400, "customer_required", problem);
             customer = body.customer as CustomerAccess;
           } else if (body.customer) throw new HttpError(400, "customer_not_applicable", "Este perfil não usa PPPoE nem Wi-Fi configurados pela OLT.");

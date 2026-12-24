@@ -198,6 +198,14 @@ function buildProfiles(now: number): Profile[] {
       versions: [{ version: 1, at: iso(now - 3 * day), note: "Rascunho para homologação." }],
     },
     {
+      id: "prf_router_manual",
+      name: "HG6145D — PPPoE e Wi-Fi manual",
+      version: 1, models: ROUTER_MODELS, serviceType: "router", wifiRadio: "manual", onuType: "HG6145E",
+      authMode: "Whitelist física (PHY-ID)", vlanMode: "tag", vlan: 200, lanPort: 1, lineProfile: null,
+      homologation: "approved", homologationNote: "Demonstração sintética.", thresholds: THRESHOLDS,
+      versions: [{ version: 1, at: iso(now), note: "Wi-Fi manual na ONT pré-configurada." }],
+    },
+    {
       id: "prf_router_2g",
       name: "ONT roteada PPPoE — banda única",
       version: 1,

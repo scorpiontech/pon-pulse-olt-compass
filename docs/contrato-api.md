@@ -109,3 +109,18 @@ cadastrada usa a do perfil; um `vlan` informado só é aceito se for da própria
 (a VLAN de outra PON bloqueia a prévia). A confirmação refaz a conferência e responde
 `409 vlan_changed` se o cadastro mudou. A VLAN aplicada fica em `Onu.serviceVlan` e é a
 usada na conferência e no registro de recuperação do desprovisionamento.
+
+## HG6145D pré-configurada e descoberta sob demanda (0.8.0)
+
+`wifiRadio: "manual"` (`profile.js create --service router --wifi none`) mantém o serviço
+router, mas exige somente `customer.pppoeUser` e `customer.pppoePassword`. Campos Wi-Fi
+são descartados pelo servidor nesse perfil. O worker usa `OLT_WRITE_SERVICE_ROUTER_MANUAL`
+e `OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL`, sem fallback para a leitura Wi-Fi. Nenhum
+comando `onu wifi` é permitido nessa sequência. O equipamento deve ter Wi-Fi e ACL
+preparados à mão; o painel não libera ACL nem testa acesso remoto.
+
+`POST /discoveries/refresh` → `DiscoveryRefreshResult`: operador/admin, sessão + CSRF,
+CAP_DISCOVERY. Enfileira `discovery_refresh` com prioridade 10 no worker local; não autoriza
+ONUs e não altera inventário. Uma solicitação por OLT a cada 30 segundos e nunca duas
+pendentes. Aguarda até 25 s; retorna completed, failed ou queued (a lista continua sendo
+revalidada pelo painel). Falha de leitura preserva todas as descobertas anteriores.

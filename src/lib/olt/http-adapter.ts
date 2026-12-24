@@ -60,6 +60,7 @@ export function createHttpApi(base: string): OltApi {
     getOnuOptics: (id, r) => get(`/onus/${encodeURIComponent(id)}/optics`, { ...r }),
     refreshOnuOptics: (id) => call("POST", `/onus/${encodeURIComponent(id)}/optics/refresh`),
     getDiscoveries: () => list("/discoveries"),
+    refreshDiscoveries: () => call("POST", "/discoveries/refresh"),
     getAlarms: (q) => get("/alarms", { ...q }),
     acknowledgeAlarm: (id) => call("POST", `/alarms/${encodeURIComponent(id)}/acknowledge`),
     getUplinks: () => list("/uplinks"),

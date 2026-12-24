@@ -4,7 +4,7 @@ import { An6001Driver, parseAuthorization, type AuthorizationEntry, type Whiteli
 import { ParseError } from "../src/driver/errors.js";
 import { OID, type SnmpClient, type SnmpValue } from "../src/driver/snmp.js";
 import { applySyslog, clearAlarm, raiseAlarm, type SyslogRule } from "../src/worker/alarms.js";
-import { collectHealth, collectInventory, collectOnuOptics, UplinkCollector } from "../src/worker/collectors.js";
+import { collectDiscoveries, collectHealth, collectInventory, collectOnuOptics, UplinkCollector } from "../src/worker/collectors.js";
 import { Scheduler } from "../src/worker/scheduler.js";
 import { onuView } from "../src/api/views.js";
 import { createTestDb, TEST_DB, type TestDb } from "./helpers.js";
@@ -18,6 +18,20 @@ describe.skipIf(!TEST_DB)("coletores", () => {
   });
   afterAll(() => t.drop());
   const active = async () => (await t.db.query("select o.id, o.serial, p.number as pon, o.onu_number from onus o join pon_ports p on p.id = o.pon_id where o.removed_at is null order by o.serial")).rows;
+
+  describe("descoberta isolada", () => {
+    it("atualiza descoberta sem alterar inventário; falha de leitura preserva a lista", async () => {
+      const before = await active();
+      await collectDiscoveries(t.db, t.oltId, { discoveries: async (pon) => pon === 16 ? [{ phyId: "FHTTTEST0001", model: "5506-SFU", pon: 16, slot: 1 }] : [] });
+      expect(await active()).toEqual(before);
+      const d = (await t.db.query("select * from discoveries where serial='FHTTTEST0001' and gone_at is null")).rows[0];
+      expect(d).toBeTruthy();
+      await expect(collectDiscoveries(t.db, t.oltId, { discoveries: async () => { throw new ParseError("inválida"); } })).rejects.toThrow("inválida");
+      expect((await t.db.query("select gone_at from discoveries where id=$1", [d.id])).rows[0].gone_at).toBeNull();
+      await collectDiscoveries(t.db, t.oltId, { discoveries: async () => [] });
+      expect((await t.db.query("select gone_at from discoveries where id=$1", [d.id])).rows[0].gone_at).not.toBeNull();
+    });
+  });
 
   describe("inventário", () => {
     let lists: Record<number, WhitelistEntry[] | Error>;

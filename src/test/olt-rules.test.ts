@@ -312,3 +312,35 @@ describe("tipo usado na autorização da ONU", () => {
     expect(p.services.join(" ")).toContain(`Autorizada na OLT como tipo ${profile.onuType} (a OLT informou ${discovery.model})`);
   });
 });
+
+
+describe("HG6145D com Wi-Fi manual", () => {
+  it("exige só PPPoE e continua rejeitando credenciais inválidas", () => {
+    expect(customerAccessProblem({ pppoeUser: "teste@gtech", pppoePassword: "Teste123" }, "manual")).toBeNull();
+    expect(customerAccessProblem({ pppoeUser: "teste@gtech", pppoePassword: "" }, "manual")).not.toBeNull();
+    expect(customerAccessProblem({ pppoeUser: "teste;reboot", pppoePassword: "Teste123" }, "manual")).not.toBeNull();
+  });
+  it("demonstração provisiona sem nomes ou senha de Wi-Fi", async () => {
+    const api = createDemoApi();
+    const profile = (await api.getSystem()).profiles.find((p) => p.wifiRadio === "manual")!;
+    const d = (await api.getDiscoveries()).find((d) => profile.models.includes(d.model))!;
+    const preview = await api.previewOperation({ kind: "provision", discoveryId: d.id, profileId: profile.id });
+    expect(preview.blockedReason).toBeNull();
+    expect(preview.services.join(" ")).toMatch(/Wi-Fi e acesso remoto configurados manualmente/);
+    expect(serviceSummary("router", 3001, 1, "manual")).toContain("PPPoE na VLAN 3001 e IPv4/IPv6");
+    const op = await api.createOperation({ previewToken: preview.previewToken, customer: { pppoeUser: "teste@gtech", pppoePassword: "Teste123", wifiSsid: "", wifiPassword: "" } }, "manual-test-key-001");
+    expect(op.id).toBeTruthy();
+  });
+});
+describe("descoberta sob demanda", () => {
+  it("operador solicita nova leitura; repetição imediata e visualizador são bloqueados", async () => {
+    const api = createDemoApi();
+    await api.createSession({ username: "operador", password: "demo" });
+    const before = (await api.getDiscoveries())[0]!.lastSeenAt;
+    expect((await api.refreshDiscoveries()).status).toBe("completed");
+    expect((await api.getDiscoveries())[0]!.lastSeenAt).not.toBe(before);
+    await expect(api.refreshDiscoveries()).rejects.toMatchObject({ status: 429 });
+    await api.createSession({ username: "visualizador", password: "demo" });
+    await expect(api.refreshDiscoveries()).rejects.toMatchObject({ status: 403 });
+  });
+});

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Search, X } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -9,6 +9,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Empty, MetricValue, OnuStatusPill, PageHeader, Pager, Panel, Pill, QueryState } from "@/components/olt/ui";
 import { fmtDateTime, fmtDbm } from "@/lib/olt/format";
+import { toast } from "sonner";
+import { getApi } from "@/lib/olt/client";
 import { q } from "@/lib/olt/queries";
 import type { OnuQuery, OnuStatus } from "@/lib/olt/types";
 
@@ -53,6 +55,17 @@ function OnusPage() {
   const navigate = Route.useNavigate();
   const pons = useQuery(q.pons());
   const discoveries = useQuery(q.discoveries());
+  const qc = useQueryClient();
+  const refresh = useMutation({
+    mutationFn: () => getApi().refreshDiscoveries(),
+    onSuccess: (result) => {
+      void qc.invalidateQueries({ queryKey: ["discoveries"] });
+      if (result.status === "completed") toast.success("Descoberta concluída. Lista atualizada.");
+      else if (result.status === "failed") toast.error(result.reason ?? "Falha na descoberta. A lista anterior foi preservada.");
+      else toast.info(result.reason);
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const session = useQuery(q.session());
   const query: OnuQuery = { page: search.page ?? 1, pageSize: 25 };
   if (search.pon) query.ponId = search.pon;
@@ -75,7 +88,7 @@ function OnusPage() {
     });
   const pon = pons.data?.find((p) => p.id === search.pon);
   const filtered = Boolean(search.pon || search.status || search.serial);
-  const canProvision = session.data?.user.role !== "viewer";
+  const canProvision = session.data?.user.role === "operator" || session.data?.user.role === "admin";
 
   return (
     <>
@@ -103,7 +116,7 @@ function OnusPage() {
       </Tabs>
 
       {search.aba === "descobertas" ? (
-        <Panel className="mt-4" title="Descobertas pendentes" aside={<span className="text-xs text-muted-foreground">ONUs detectadas e ainda não autorizadas</span>}>
+        <Panel className="mt-4" title="Descobertas pendentes" aside={<Button size="sm" variant="outline" disabled={!canProvision || refresh.isPending} onClick={() => refresh.mutate()} title={!canProvision ? "Somente operador ou administrador pode solicitar descoberta." : "Solicita nova leitura na OLT, sem autorizar ONUs."}><RefreshCw className={refresh.isPending ? "size-4 animate-spin" : "size-4"} />{refresh.isPending ? "Buscando na OLT…" : "Forçar descoberta"}</Button>}>
           <QueryState query={discoveries}>
             {(list) =>
               list.length === 0 ? (

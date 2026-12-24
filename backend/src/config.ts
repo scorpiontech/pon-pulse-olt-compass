@@ -121,6 +121,8 @@ const workerSchema = z.object({
   /** Mesma ONT "router" com outro rádio: Wi-Fi 5 em 2,4 e 5 GHz, e banda única (só 2,4 GHz). */
   OLT_WRITE_SERVICE_ROUTER_WIFI5: z.string().default(""),
   OLT_WRITE_SERVICE_ROUTER_2G: z.string().default(""),
+  OLT_WRITE_SERVICE_ROUTER_MANUAL: z.string().default(""),
+  OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL: z.string().default(""),
   OLT_READ_SERVICE_ROUTER: z.string().default(""),
   OLT_READ_SERVICE_ROUTER_EXPECT: z.string().default(""),
   /** Opcionais: texto esperado próprio do rádio Wi-Fi 5 e da banda única; vazios usam o geral. */

@@ -176,3 +176,14 @@ ONU-ID ocupado (no painel e na OLT), alvo alterado após a prévia, acesso negad
 expirada ou de outro usuário, falha parcial, queda do Telnet (com e sem releitura
 conclusiva), reinício do worker e liberação separada de cada escrita. As sequências desses
 testes são sintéticas e **não comprovam** a sintaxe do firmware.
+
+## Caso HG6145D pré-configurada (0.8.0)
+
+1. Preparar ACL ICMP/HTTP limitada ao NOC/VPN; testar gerência pela WAN sem expor a Internet.
+2. Perfil separado `router --wifi none`, tipo autorizado HG6145E apenas conforme bancada.
+3. Confirmar com somente usuário/senha PPPoE, VLAN da PON e IPv4/IPv6; nenhum `onu wifi`.
+4. Conferir na ONT que a ACL e o Wi-Fi pré-configurados foram preservados após criar a WAN.
+5. Conferir PPPoE e prefixo IPv6 no concentrador, configurar ambos os Wi-Fi pela web,
+   desabilitar SSIDs extras e conferir no celular. Sucesso na OLT não prova essas etapas.
+6. Forçar descoberta como operador; conferir a lista com a CLI. Visualizador não pode solicitar;
+   repetição imediata deve ser recusada; falha de leitura não limpa a lista.

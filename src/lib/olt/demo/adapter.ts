@@ -384,6 +384,17 @@ export function createDemoApi(seedNow?: number): OltApi {
       return { status: "completed", queuedAt: iso(now), completedAt: iso(done), queueWaitMs: 400, reason: null, onu: o };
     },
 
+    async refreshDiscoveries() {
+      requireRole(["operator", "admin"], "forçar descoberta");
+      const now = Date.now();
+      const last = st().lastRefresh.get("discoveries") ?? 0;
+      if (now - last < 30_000) throw new ApiError(429, "refresh_limited", "Aguarde 30 segundos entre solicitações de descoberta.");
+      st().lastRefresh.set("discoveries", now);
+      await wait(900);
+      for (const d of st().discoveries) d.lastSeenAt = iso(Date.now());
+      return { status: "completed", queuedAt: iso(now), completedAt: iso(Date.now()), reason: null };
+    },
+
     async getDiscoveries() {
       await wait();
       return [...st().discoveries];

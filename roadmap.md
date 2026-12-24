@@ -92,3 +92,9 @@
 
 ## Nomes de Wi-Fi por banda (0.7.1)
 - [x] Campos independentes, envio e leitura de cada nome, 34 testes do painel e 169 da API/worker, conferência no navegador e pacote 0.7.1.
+
+## HG6145D pré-configurada e descoberta sob demanda (0.8.0)
+- [x] Perfil PPPoE sem Wi-Fi, sequência e validação independentes, testes.
+- [x] Botão Forçar descoberta com fila local, permissão e limite de solicitações, testes.
+- [x] Navegador conferido, 37 testes do painel e 174 da API/worker, pacote 0.8.0 e roteiro da VM.
+- [ ] Validar pré-configuração ACL e Wi-Fi manual na ONT real (depende da bancada do usuário).

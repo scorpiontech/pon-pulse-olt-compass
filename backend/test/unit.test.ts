@@ -7,6 +7,8 @@ import { decodeValue } from "../src/driver/snmp.js";
 import { anonymize } from "../src/tools/anonymize.js";
 import { capabilitiesFor } from "../src/worker/capabilities.js";
 import { OltQueue } from "../src/worker/queue.js";
+import { checkWriteSettings, renderCommands, serviceTemplates } from "../src/driver/templates.js";
+import { serviceCapabilityId } from "../src/operations/plan.js";
 import { nextDelayS } from "../src/worker/scheduler.js";
 
 const root = path.resolve(import.meta.dirname, "../..");
@@ -118,5 +120,19 @@ describe("anonimização de capturas", () => {
     expect(out.join("\n")).not.toMatch(/123456789|cliente7|s3nha/);
     expect(out[3]).not.toContain("***");
     expect(out[5]).toBe("Command executes success.");
+  });
+});
+
+
+describe("sequência PPPoE sem Wi-Fi", () => {
+  it("não usa fallback de Wi-Fi e tem capacidade independente", () => {
+    const cfg = loadWorkerConfig({ DATABASE_URL: "postgresql://test", OLT_HOST: "127.0.0.1", CAP_UPLINK: "false", CAP_AGENT_UPTIME: "false" });
+    expect(serviceTemplates(cfg, "router", "manual")).toEqual({ write: "", read: "", expect: "" });
+    expect(serviceCapabilityId("router", "manual")).toBe("service_router_manual");
+    const configured = { ...cfg, OLT_WRITE_SERVICE_ROUTER_MANUAL: "onu wan-cfg {onu} vlan {vlan} user {pppoe_user} pass {pppoe_password}", OLT_READ_SERVICE_ROUTER: "show onu wan-service {frame}/{slot}/{pon} {onu}", OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL: "wan vlan: {vlan}" };
+    expect(serviceTemplates(configured, "router", "manual").expect).toBe("wan vlan: {vlan}");
+    const cmds = renderCommands(serviceTemplates(configured, "router", "manual").write, { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@gtech", pppoe_password: "Teste123" });
+    expect(cmds).toEqual(["onu wan-cfg 3 vlan 3001 user teste@gtech pass Teste123"]);
+    expect(cmds.some((c) => c.includes("wifi"))).toBe(false);
   });
 });

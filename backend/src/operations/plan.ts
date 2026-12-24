@@ -39,5 +39,6 @@ export function initialChecks(kind: OperationKind): OperationChecks {
 export function serviceCapabilityId(type: ServiceType, radio?: WifiRadio | null): string {
   const r = radio ?? DEFAULT_WIFI_RADIO;
   if (type !== "router" || r === "dual_wifi6") return `service_${type}`;
+  if (r === "manual") return "service_router_manual";
   return r === "dual_wifi5" ? "service_router_wifi5" : "service_router_2g";
 }

@@ -6,7 +6,7 @@ import { createPool } from "../db.js";
  * Perfis de serviço usados no provisionamento. Cada alteração cria uma versão nova; só a
  * versão mais recente, com homologação registrada, pode ser usada.
  *   node dist/tools/profile.js list
- *   node dist/tools/profile.js create <nome> --models M1,M2 --vlan 100 [--service bridge|veip|router] [--wifi wifi6|wifi5|2g] [--onu-type TIPO] [--vlan-mode tag] [--lan 1] [--line-profile X] [--note "..."]
+ *   node dist/tools/profile.js create <nome> --models M1,M2 --vlan 100 [--service bridge|veip|router] [--wifi wifi6|wifi5|2g|none] [--onu-type TIPO] [--vlan-mode tag] [--lan 1] [--line-profile X] [--note "..."]
  * --onu-type fixa o tipo usado ao autorizar a ONU na OLT, quando o tipo que a OLT sugere na descoberta
  * (o de --models) não serve; ex.: a HG6145D aparece como 5506-SFU e é autorizada como HG6145E.
  * --wifi vale só para --service router: wifi6 (2,4 e 5 GHz, padrão), wifi5 (2,4 e 5 GHz sem ax) ou 2g (banda única).
@@ -39,9 +39,9 @@ try {
     const service = flag("service") ?? "bridge";
     if (!["bridge", "veip", "router"].includes(service)) fail("--service deve ser bridge (ONU bridge), veip (ONT de outro fabricante) ou router (ONT Fiberhome com PPPoE e Wi-Fi pela OLT).");
     const wifiFlag = flag("wifi");
-    const WIFI: Record<string, WifiRadio> = { wifi6: "dual_wifi6", wifi5: "dual_wifi5", "2g": "single_2g" };
+    const WIFI: Record<string, WifiRadio> = { wifi6: "dual_wifi6", wifi5: "dual_wifi5", "2g": "single_2g", none: "manual" };
     if (wifiFlag !== undefined && service !== "router") fail("--wifi só se aplica a --service router.");
-    if (wifiFlag !== undefined && !(wifiFlag in WIFI)) fail("--wifi deve ser wifi6 (2,4 e 5 GHz), wifi5 (2,4 e 5 GHz sem ax) ou 2g (banda única, só 2,4 GHz).");
+    if (wifiFlag !== undefined && !(wifiFlag in WIFI)) fail("--wifi deve ser wifi6 (2,4 e 5 GHz), wifi5 (2,4 e 5 GHz sem ax) 2g (banda única, só 2,4 GHz) ou none (somente PPPoE, Wi-Fi manual).");
     const radio = service === "router" ? ((wifiFlag !== undefined ? WIFI[wifiFlag] : undefined) ?? DEFAULT_WIFI_RADIO) : null;
     if (models.length === 0 || models.some((m) => !/^[\w.-]{1,32}$/.test(m))) fail("Informe --models com os modelos compatíveis, separados por vírgula.");
     if (!Number.isInteger(vlan) || vlan < 1 || vlan > 4094) fail("Informe --vlan entre 1 e 4094.");
@@ -65,7 +65,7 @@ try {
     const r = await db.query("update profile_versions pv set homologation = 'approved', homologation_note = $3 from profiles p where p.id = pv.profile_id and p.name = $1 and pv.version = $2", [name, version, note]);
     if (!r.rowCount) fail("Perfil ou versão não encontrados.");
     console.log(`Perfil ${name} v${version} marcado como homologado.`);
-  } else fail('Uso: profile.js list | create <nome> --models M1,M2 --vlan N [--service bridge|veip|router] [--wifi wifi6|wifi5|2g] [--onu-type TIPO] [--vlan-mode tag] [--lan 1] [--line-profile X] [--note "..."] | approve <nome> <versão> "<registro>"');
+  } else fail('Uso: profile.js list | create <nome> --models M1,M2 --vlan N [--service bridge|veip|router] [--wifi wifi6|wifi5|2g|none] [--onu-type TIPO] [--vlan-mode tag] [--lan 1] [--line-profile X] [--note "..."] | approve <nome> <versão> "<registro>"');
 } finally {
   await db.end();
 }

@@ -147,14 +147,16 @@ export type ServiceType = "bridge" | "veip" | "router";
  *  - dual_wifi5: 2,4 e 5 GHz, padrão Wi-Fi 5 (sem ax);
  *  - single_2g: banda única, só 2,4 GHz (a OLT recusa o 5 GHz neste tipo de ONT).
  */
-export type WifiRadio = "dual_wifi6" | "dual_wifi5" | "single_2g";
-export const WIFI_RADIOS = ["dual_wifi6", "dual_wifi5", "single_2g"] as const satisfies readonly WifiRadio[];
+// manual: preserva o Wi-Fi pré-configurado, aplica apenas a WAN.
+export type WifiRadio = "dual_wifi6" | "dual_wifi5" | "single_2g" | "manual";
+export const WIFI_RADIOS = ["dual_wifi6", "dual_wifi5", "single_2g", "manual"] as const satisfies readonly WifiRadio[];
 /** Perfil "router" criado antes de existir a escolha do rádio. */
 export const DEFAULT_WIFI_RADIO: WifiRadio = "dual_wifi6";
 export const WIFI_RADIO_LABEL: Record<WifiRadio, string> = {
   dual_wifi6: "Wi-Fi 6 em 2,4 e 5 GHz",
   dual_wifi5: "Wi-Fi 5 em 2,4 e 5 GHz",
   single_2g: "Wi-Fi só em 2,4 GHz (banda única)",
+  manual: "Somente PPPoE — Wi-Fi manual na ONT",
 };
 /** Rádio em vigor num perfil: só existe nos perfis "router". */
 export function wifiRadioOf(type: ServiceType, radio: WifiRadio | null | undefined): WifiRadio | null {
@@ -178,6 +180,13 @@ export function authorizeType(discoveredModel: string, profileOnuType: string | 
 }
 
 /** Acesso do cliente exigido pelos perfis "router". Enviado só na confirmação; nunca é devolvido. */
+export interface DiscoveryRefreshResult {
+  status: "completed" | "failed" | "queued";
+  queuedAt: string;
+  completedAt: string | null;
+  reason: string | null;
+}
+
 export interface CustomerAccess {
   pppoeUser: string;
   pppoePassword: string;
@@ -212,6 +221,7 @@ export const CUSTOMER_ACCESS_HINTS = {
 /** Primeiro problema no acesso do cliente, ou null quando os campos exigidos pelo rádio são aceitos. */
 export function customerAccessProblem(c: Partial<Record<keyof CustomerAccess, unknown>> | null | undefined, radio?: WifiRadio | null): string | null {
   for (const key of Object.keys(CUSTOMER_ACCESS_PATTERNS) as (keyof CustomerAccess)[]) {
+    if (radio === "manual" && key.startsWith("wifi")) continue;
     if (key === "wifiSsid5g" && (radio === "single_2g" || (radio === undefined && c?.wifiSsid5g === undefined))) continue;
     const v = c?.[key];
     if (typeof v !== "string" || !new RegExp(CUSTOMER_ACCESS_PATTERNS[key]).test(v)) return `${CUSTOMER_ACCESS_LABELS[key]} inválido. ${CUSTOMER_ACCESS_HINTS[key]}.`;
@@ -227,6 +237,7 @@ export const SERVICE_TYPE_LABEL: Record<ServiceType, string> = {
 /** O que o tipo de serviço aplica na OLT, para a prévia. */
 export function serviceSummary(type: ServiceType, vlan: number, lanPort: number, wifiRadio?: WifiRadio | null): string {
   if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT`;
+  if (type === "router" && wifiRadio === "manual") return `PPPoE na VLAN ${vlan} e IPv4/IPv6 pela OLT; Wi-Fi e acesso remoto configurados manualmente na ONT`;
   if (type === "router") return `PPPoE na VLAN ${vlan} e ${WIFI_RADIO_LABEL[wifiRadio ?? DEFAULT_WIFI_RADIO]} configurados pela OLT`;
   return `VLAN ${vlan} sem tag na porta LAN ${lanPort} (PPPoE no roteador do cliente)`;
 }

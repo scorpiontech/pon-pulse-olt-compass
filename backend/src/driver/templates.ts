@@ -102,6 +102,8 @@ export interface WriteSettingsInput {
   OLT_WRITE_SERVICE_ROUTER: string;
   OLT_WRITE_SERVICE_ROUTER_WIFI5: string;
   OLT_WRITE_SERVICE_ROUTER_2G: string;
+  OLT_WRITE_SERVICE_ROUTER_MANUAL: string;
+  OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL: string;
   OLT_READ_SERVICE_ROUTER: string;
   OLT_READ_SERVICE_ROUTER_EXPECT: string;
   OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5: string;
@@ -113,6 +115,7 @@ export const ROUTER_WRITE_KEYS = {
   dual_wifi6: "OLT_WRITE_SERVICE_ROUTER",
   dual_wifi5: "OLT_WRITE_SERVICE_ROUTER_WIFI5",
   single_2g: "OLT_WRITE_SERVICE_ROUTER_2G",
+  manual: "OLT_WRITE_SERVICE_ROUTER_MANUAL",
 } as const satisfies Record<WifiRadio, keyof WriteSettingsInput>;
 
 /**
@@ -123,6 +126,7 @@ export const ROUTER_EXPECT_KEYS = {
   dual_wifi6: "OLT_READ_SERVICE_ROUTER_EXPECT",
   dual_wifi5: "OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5",
   single_2g: "OLT_READ_SERVICE_ROUTER_EXPECT_2G",
+  manual: "OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL",
 } as const satisfies Record<WifiRadio, keyof WriteSettingsInput>;
 
 /** Sequência de escrita, leitura e texto esperado do serviço de cada tipo de perfil. */
@@ -131,7 +135,7 @@ export function serviceTemplates(c: WriteSettingsInput, type: ServiceType, radio
   if (type === "router") {
     const r = radio ?? DEFAULT_WIFI_RADIO;
     const own = c[ROUTER_EXPECT_KEYS[r]];
-    return { write: c[ROUTER_WRITE_KEYS[r]], read: c.OLT_READ_SERVICE_ROUTER, expect: own.trim() ? own : c.OLT_READ_SERVICE_ROUTER_EXPECT };
+    return { write: c[ROUTER_WRITE_KEYS[r]], read: c.OLT_READ_SERVICE_ROUTER, expect: r === "manual" ? own : (own.trim() ? own : c.OLT_READ_SERVICE_ROUTER_EXPECT) };
   }
   return { write: c.OLT_WRITE_SERVICE, read: c.OLT_READ_SERVICE, expect: c.OLT_READ_SERVICE_EXPECT };
 }
@@ -205,13 +209,15 @@ export function checkWriteSettings(c: WriteSettingsInput): string[] {
     }
     // "router": uma sequência por rádio Wi-Fi (basta uma delas) e a mesma leitura para todas.
     const writes = Object.values(ROUTER_WRITE_KEYS).map((key) => [key, c[key]] as const);
-    if ([...writes.map(([, v]) => v), c.OLT_READ_SERVICE_ROUTER, c.OLT_READ_SERVICE_ROUTER_EXPECT, c.OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5, c.OLT_READ_SERVICE_ROUTER_EXPECT_2G].some((v) => v.trim())) {
+    if ([...writes.map(([, v]) => v), c.OLT_READ_SERVICE_ROUTER, c.OLT_READ_SERVICE_ROUTER_EXPECT, c.OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5, c.OLT_READ_SERVICE_ROUTER_EXPECT_2G, c.OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL].some((v) => v.trim())) {
       const filled = writes.filter(([, v]) => v.trim());
       if (filled.length === 0) problems.push(`CAP_PROVISION exige ${writes.map(([k]) => k).join(" ou ")}.`);
-      for (const [key, value] of filled) need("CAP_PROVISION", key, value, ["onu", "pppoe_user", "pppoe_password", ...(key === "OLT_WRITE_SERVICE_ROUTER_2G" ? [] : ["wifi_ssid_5g"])]);
+      if (c.OLT_WRITE_SERVICE_ROUTER_MANUAL.trim() && /\bonu\s+wifi\b/i.test(c.OLT_WRITE_SERVICE_ROUTER_MANUAL)) problems.push("OLT_WRITE_SERVICE_ROUTER_MANUAL não pode conter comandos Wi-Fi.");
+      if (c.OLT_WRITE_SERVICE_ROUTER_MANUAL.trim() && !c.OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL.trim()) problems.push("Modo manual exige OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL próprio.");
+      for (const [key, value] of filled) need("CAP_PROVISION", key, value, ["onu", "pppoe_user", "pppoe_password", ...(["OLT_WRITE_SERVICE_ROUTER_2G", "OLT_WRITE_SERVICE_ROUTER_MANUAL"].includes(key) ? [] : ["wifi_ssid_5g"])]);
       need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER", c.OLT_READ_SERVICE_ROUTER, ["onu"]);
-      need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER_EXPECT", c.OLT_READ_SERVICE_ROUTER_EXPECT, [], true);
-      for (const key of ["OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5", "OLT_READ_SERVICE_ROUTER_EXPECT_2G"] as const) if (c[key].trim()) need("CAP_PROVISION", key, c[key], [], true);
+      if (filled.some(([key]) => key !== "OLT_WRITE_SERVICE_ROUTER_MANUAL")) need("CAP_PROVISION", "OLT_READ_SERVICE_ROUTER_EXPECT", c.OLT_READ_SERVICE_ROUTER_EXPECT, [], true);
+      for (const key of ["OLT_READ_SERVICE_ROUTER_EXPECT_WIFI5", "OLT_READ_SERVICE_ROUTER_EXPECT_2G", "OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL"] as const) if (c[key].trim()) need("CAP_PROVISION", key, c[key], [], true);
     }
   }
   // "no whitelist phy-id" sem o serial apaga todas as ONUs da PON nesta CLI.

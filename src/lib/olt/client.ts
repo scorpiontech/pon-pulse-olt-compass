@@ -41,6 +41,7 @@ export interface OltApi {
   getOnuOptics(id: string, range: DateRange): Promise<OpticsHistory>;
   refreshOnuOptics(id: string): Promise<OpticsRefreshResult>;
   getDiscoveries(): Promise<Discovery[]>;
+  refreshDiscoveries(): Promise<import("./types").DiscoveryRefreshResult>;
   getAlarms(query: AlarmQuery): Promise<Page<Alarm>>;
   acknowledgeAlarm(id: string): Promise<Alarm>;
   getUplinks(): Promise<Uplink[]>;

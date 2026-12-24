@@ -235,3 +235,23 @@ celular antes de usar em cliente.
 O painel pede `wifiSsid` para 2,4 GHz e `wifiSsid5g` para 5 GHz; a senha permanece compartilhada. Perfis de banda única não pedem o segundo nome.
 Atualize painel e API juntos e, antes de iniciar o worker, substitua as seis linhas `OLT_*_SERVICE_ROUTER*` pelas do exemplo do pacote. As escritas e as leituras do `serv-no 2` usam `{wifi_ssid_5g}`; as do `serv-no 1` continuam com `{wifi_ssid}`. Uma sequência dual band antiga é recusada ao iniciar, evitando ignorar o nome do 5 GHz. Não há nova migração além da 006 da versão 0.7.0.
 A leitura confirma o nome guardado na OLT, não o nome transmitido pela ONT; a validação no equipamento continua necessária.
+
+## HG6145D com Wi-Fi manual e botão Forçar descoberta (0.8.0)
+
+Atualize painel, API e worker juntos e aplique `007_manual_wifi.sql` com `scripts/migrate.sh`.
+Acrescente apenas `OLT_WRITE_SERVICE_ROUTER_MANUAL` e `OLT_READ_SERVICE_ROUTER_EXPECT_MANUAL`
+do exemplo. Preserve as sequências dos demais perfis e a leitura compartilhada
+`OLT_READ_SERVICE_ROUTER`, que deve executar wan-service e running-config.
+Crie um perfil separado com `--service router --wifi none --models 5506-SFU --onu-type HG6145E`.
+Registre a aprovação somente após conferir o caso na bancada. Esse perfil pede só PPPoE,
+aplica VLAN/IPv4/IPv6, mantém vínculos `entries 4 fe1 fe2 ssid1 ssid5` e não escreve Wi-Fi.
+Diferente da proposta inicial `entries 2`, manter os SSIDs no vínculo WAN é necessário
+para não excluí-los da conexão de Internet; isso não configura nome/senha ou liga rádios.
+
+Prepare ICMP e HTTP na ONT apenas para as origens de gerência/NOC ou VPN, nunca para
+qualquer endereço da Internet; HTTP não cifra credenciais. Prefira HTTPS se suportado.
+A sessão PPPoE não garante acesso remoto: confira rotas, ACL e alcance do endereço recebido.
+Configure o Wi-Fi manualmente pela ONT e desabilite os SSIDs secundários não utilizados.
+
+Em ONUs → Descobertas pendentes, Forçar descoberta solicita leitura real via fila local,
+com CAP_DISCOVERY; não é somente atualizar o navegador. Falha preserva a lista anterior.
