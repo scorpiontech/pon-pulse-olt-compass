@@ -129,7 +129,8 @@ roteador o `probe` mascara a senha PPPoE e a chave do Wi-Fi, mas confira antes d
   `CAP_DEPROVISION=false` até os testes de homologação de escrita.
 - O print do `probe` também confirmou zero descobertas e óptica numérica (-24,43 dBm na ONU,
   -14,98 dBm na OLT, TX da ONU +5,71 dBm). Falta o arquivo bruto de óptica para versionar a
-  captura, e faltam running-config de VEIP/router e confirmação de `save` na OLT real.
+  captura, e falta a confirmação de `save` na OLT real (as running-config de VEIP e router
+  foram capturadas depois, em 2026-12-22 e 2026-12-28).
 
 ### Resultado da captura de 2026-12-20 (ONU ligada e não autorizada)
 

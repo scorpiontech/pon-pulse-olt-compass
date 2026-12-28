@@ -20,6 +20,11 @@ Para cada `nome.txt`, um `nome.expected.json` opcional traz o resultado esperado
 à mão contra a saída. Sem ele, o teste só exige que a captura seja interpretada sem erro.
 Um arquivo `nome.error.txt` (sem `.expected.json`) precisa ser rejeitado com erro de interpretação.
 
+A `show-onu-running-config.1-1-4.2026-12-28` (TP-Link XC220-G3, tipo `HG260`, modo VEIP) foi
+transcrita do print do operador, com o serial trocado. Tem duas VEIP: a `onuveip 1`, feita no
+primeiro teste (VLAN 3001 direta, sem troca), e a `onuveip 2`, com a troca 1001 -> 3001 que o
+texto esperado de `OLT_READ_SERVICE_VEIP_EXPECT` aprova.
+
 Não versione capturas com seriais, IPs ou nomes de clientes reais.
 
 As duas capturas de 2026-12-22 (ONT HG6145D, ONU 3) foram transcritas dos prints do operador,

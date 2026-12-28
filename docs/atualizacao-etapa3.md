@@ -255,3 +255,16 @@ Configure o Wi-Fi manualmente pela ONT e desabilite os SSIDs secundários não u
 
 Em ONUs → Descobertas pendentes, Forçar descoberta solicita leitura real via fila local,
 com CAP_DISCOVERY; não é somente atualizar o navegador. Falha preserva a lista anterior.
+
+## ONT de outro fabricante: troca de VLAN na VEIP (0.8.1)
+
+Sem migração nova. Atualize painel, API e worker e copie do exemplo as três linhas
+`OLT_WRITE_SERVICE_VEIP`, `OLT_READ_SERVICE_VEIP` e `OLT_READ_SERVICE_VEIP_EXPECT`.
+Conferido em 2026-12-28 com a TP-Link XC220-G3, que a OLT descobre e autoriza como tipo `HG260`:
+a VEIP não aceita tráfego sem marcação, então a WAN da ONT precisa sair marcada com uma VLAN.
+A ONT vai ao cliente pré-configurada com PPPoE na VLAN coringa 1001 e a OLT troca a 1001 pela
+VLAN do provisionamento (a da porta PON); não é preciso mudar a VLAN na ONT depois.
+Crie o perfil com `--service veip --models HG260` e aprove só depois do teste de bancada.
+Numa ONU que já recebeu `onu veip` à mão, remova-a antes de provisionar pelo painel: a OLT recusa
+uma segunda VEIP com o mesmo `cvlan-id`. Provisionar usando a própria 1001 como VLAN não foi
+conferido.

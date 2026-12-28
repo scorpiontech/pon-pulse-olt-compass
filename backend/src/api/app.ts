@@ -664,7 +664,7 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
           "O ONU-ID é reservado na confirmação; antes de qualquer escrita o servidor relê a OLT e interrompe se o alvo tiver mudado.",
           "Serviço configurado, ativação óptica e teste PPPoE são conferidos separadamente; o painel não testa PPPoE.",
           ...(pv.service_type === "router" ? ["O usuário e a senha PPPoE e o Wi-Fi do cliente são pedidos na confirmação e apagados do servidor ao fim da operação."] : []),
-          ...(pv.service_type === "veip" ? ["Neste tipo a OLT só entrega a VLAN: PPPoE e Wi-Fi precisam ser configurados na própria ONT."] : []),
+          ...(pv.service_type === "veip" ? ["Neste tipo a OLT só entrega a VLAN: PPPoE e Wi-Fi precisam ser configurados na própria ONT, com a WAN marcada na VLAN de pré-configuração (a VEIP não aceita tráfego sem VLAN)."] : []),
         ],
         requiresSerialConfirmation: false,
         requiresCustomerAccess: pv.service_type === "router",

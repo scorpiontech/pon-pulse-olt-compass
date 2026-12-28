@@ -11,7 +11,7 @@
 - [x] `show discovery <frame>/<slot>` interpretado pela captura real (um comando por slot); `Command executes failed.` vira comando recusado.
 - [x] Conferir `show discovery` sem ONU pendente (print do probe: zero pendentes).
 - [x] Interpretar autorização real, sem campos secretos, e definir conferência Bridge por ONU/LAN/VLAN.
-- [ ] Definir `OLT_READ_SERVICE_VEIP/ROUTER` e os `_EXPECT`: depende de capturas de cada ONT.
+- [x] Definir `OLT_READ_SERVICE_VEIP/ROUTER` e os `_EXPECT` pelas capturas de cada ONT.
 - [x] Pacote 0.4.3 gerado e validado: 20 testes do painel, 126 da API/worker, checksum e interpretadores compilados conferidos.
 - [x] Modo de autenticação da PON: `show port authentication-mode all`, conferido pela captura real (todas as 16 PONs em `physical id`).
 - [x] Leitura óptica por ONU confirmada no print do probe (`show onu optical-info`).
@@ -81,7 +81,7 @@
 - [x] Chave do Wi-Fi e senha PPPoE fora do texto guardado para recuperação.
 - [x] Pacote 0.6.0 gerado e conferido (31 testes do painel, 164 da API/worker) e roteiro de atualização da VM.
 - [x] Conferido na VM (op_10): HG6145D provisionada pelo painel com o perfil de banda única.
-- [ ] Sequência Wi-Fi 5 de duas bandas e ONT de outro fabricante (veip): aguardam ONT de bancada e captura real.
+- [ ] Sequência Wi-Fi 5 de duas bandas: aguarda ONT de bancada e captura real.
 
 ## ONT Fiberhome de duas bandas, IPv4 + IPv6 (0.7.0)
 - [x] Perfil fixa o tipo da autorização (`--onu-type`): HG6145D descoberta como 5506-SFU, autorizada como HG6145E.
@@ -98,3 +98,9 @@
 - [x] Botão Forçar descoberta com fila local, permissão e limite de solicitações, testes.
 - [x] Navegador conferido, 37 testes do painel e 174 da API/worker, pacote 0.8.0 e roteiro da VM.
 - [ ] Validar pré-configuração ACL e Wi-Fi manual na ONT real (depende da bancada do usuário).
+
+## ONT de outro fabricante com troca de VLAN na VEIP (0.8.1)
+- [x] Sequência e leitura VEIP pela captura real de 2026-12-28 (TP-Link XC220-G3, tipo HG260): ONT na 1001, OLT entrega na VLAN da PON.
+- [x] Avisos do painel dizem que a WAN da ONT precisa sair marcada na VLAN de pré-configuração.
+- [x] 37 testes do painel e 178 da API/worker, pacote 0.8.1 e roteiro da VM.
+- [ ] Conferir na VM: provisionar a XC220-G3 pelo painel com perfil `veip` e ver o PPPoE subir no MikroTik.

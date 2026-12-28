@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { An6001Driver, commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
-import { redactSecrets, renderCommands, renderPattern } from "../src/driver/templates.js";
+import { redactSecrets, renderCommands, renderPattern, type TemplateVars } from "../src/driver/templates.js";
 
 const dir = (name: string) => path.resolve(import.meta.dirname, "../fixtures", name);
 const synthetic = (file: string) => readFileSync(path.join(dir("synthetic"), file), "utf8");
@@ -227,6 +227,8 @@ const ENV_EXAMPLE = readFileSync(path.join(dir("real"), "../../../deploy/env/wor
 const envValue = (name: string) => (new RegExp(`^${name}='(.+)'$`, "m").exec(ENV_EXAMPLE) ?? [])[1] ?? "";
 const ROUTER_EXPECT = envValue("OLT_READ_SERVICE_ROUTER_EXPECT");
 const ROUTER_EXPECT_2G = envValue("OLT_READ_SERVICE_ROUTER_EXPECT_2G");
+const VEIP_EXPECT = envValue("OLT_READ_SERVICE_VEIP_EXPECT");
+const VEIP_VARS = { frame: 1, slot: 1, pon: 1, onu: 4, vlan: 3001 };
 const ROUTER_VARS = { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@bancada", wifi_ssid: "FIBER_ONT_2.4", wifi_ssid_5g: "FIBER_ONT_5G" };
 /**
  * "show onu running-config" de 2026-12-23 (duas bandas, IPv4 e IPv6). Na bancada o operador deu um
@@ -372,6 +374,27 @@ describe("autorização e serviço Bridge — captura de 2026-12-20", () => {
     expect(pattern.test(t.replace("vid 3001", "vid 30010"))).toBe(false);
     expect(pattern.test(t.replace("vid 3001", "vid 3001 extra"))).toBe(false);
     expect(pattern.test("onu(1 1 1) not authed.\nCommand executes failed.")).toBe(false);
+  });
+});
+describe("ONT de outro fabricante (VEIP) — captura de 2026-12-28 (TP-Link XC220-G3, tipo HG260)", () => {
+  const t = real("show-onu-running-config.1-1-4.2026-12-28.txt");
+  const ok = (vars: object = {}, text = t) => renderPattern(VEIP_EXPECT, { ...VEIP_VARS, ...vars }).test(text);
+  it("aprova a troca da VLAN de pré-configuração 1001 pela VLAN do provisionamento", () => {
+    expect(ok()).toBe(true);
+  });
+  it("recusa outra VLAN, outra ONU, VLAN com o mesmo prefixo e a VEIP sem troca de VLAN", () => {
+    expect(ok({ vlan: 3002 })).toBe(false);
+    expect(ok({ vlan: 300 })).toBe(false);
+    expect(ok({ onu: 5 })).toBe(false);
+    const semTroca = t.split("\n").filter((l) => !l.includes("onuveip 2")).join("\n");
+    expect(semTroca).toContain("onuveip 1 cvlan-tpid 33024 cvlan-id 3001");
+    expect(ok({}, semTroca)).toBe(false);
+    expect(ok({}, "onu(1 1 4) not authed.\nCommand executes failed.")).toBe(false);
+  });
+  it("a sequência do exemplo marca a ONT na 1001 e entrega na VLAN do provisionamento, só na ONU alvo", () => {
+    const cmds = renderCommands(envValue("OLT_WRITE_SERVICE_VEIP"), { ...VEIP_VARS, serial: "SYNT00000001", model: "HG260" } as TemplateVars);
+    expect(cmds).toEqual(["interface pon 1/1/1", "onu veip 4 cvlan-tpid 33024 cvlan-id 1001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 3001 trans-vlan-cos 0", "exit"]);
+    expect(envValue("OLT_READ_SERVICE_VEIP")).toBe("show onu running-config {frame}/{slot}/{pon} {onu}");
   });
 });
 const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [

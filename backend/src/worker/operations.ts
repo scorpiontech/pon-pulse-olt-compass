@@ -386,7 +386,7 @@ export async function runOperation(deps: OperationDeps, opId: number): Promise<O
         checks.opticalActivation = { state: "not_confirmed", detail: `Sem leitura óptica válida da ONU: ${short(e)}` };
       }
     checks.pppoe = { state: "not_checked", detail: PPPOE_NOTE };
-    if (op.service_type === "veip") checks.pppoe = { state: "not_checked", detail: `Configure PPPoE (VLAN ${op.vlan}) e Wi-Fi na própria ONT. ${PPPOE_NOTE}` };
+    if (op.service_type === "veip") checks.pppoe = { state: "not_checked", detail: `Configure PPPoE e Wi-Fi na própria ONT, com a WAN marcada na VLAN de pré-configuração; a OLT entrega esse tráfego na VLAN ${op.vlan}. ${PPPOE_NOTE}` };
     return finish("succeeded", `Provisionamento concluído: serial associado ao ONU-ID ${onuId} e serviço conferidos por leitura.${persistence === "confirmed" ? " Persistência confirmada." : " Persistência não comprovada por leitura."}`, persistence);
   }
   await tx(db, async (c) => {

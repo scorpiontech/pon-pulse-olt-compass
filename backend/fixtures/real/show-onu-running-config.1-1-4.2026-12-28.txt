@@ -1,0 +1,18 @@
+!QinQ: Onu qinq policing config---------------------------------
+!QinQ: Onu qinq policing config end---------------------------------
+onu upstream-service-bandwidth 4 ty iptv fix 16 as 0 max 64
+onu upstream-service-bandwidth 4 ty data fix 64 as 0 max 128000
+onu upstream-service-bandwidth 4 ty voi fix 32 as 0 max 64
+onu veip 4 eth 1 onuveip 1 cvlan-tpid 33024 cvlan-id 3001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 65535 trans-vlan-cos 65535 svlan-tpid 33024 svlan-vid 65535 svlan-cos 65535 tls 0 service-mode-profile 1 svlan-profile 65535
+onu veip 4 eth 1 onuveip 2 cvlan-tpid 33024 cvlan-id 1001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 3001 trans-vlan-cos 0 svlan-tpid 33024 svlan-vid 65535 svlan-cos 65535 tls 0 service-mode-profile 1 svlan-profile 65535
+!ngn voice service config---------------------------------
+!ngn voice service config end---------------------------------
+
+!onu physical ID whitelist configuration
+
+whitelist add phy-id ANON0000a004 type HG260 slot 1 pon 1 onuid 4
+
+!onu password whitelist configuration
+
+
+!onu logical SN whitelist configuration

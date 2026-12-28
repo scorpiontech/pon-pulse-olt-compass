@@ -46,8 +46,8 @@ não existe.
 As sequências que o operador já usa à mão no RP1300-IB (autorizar, bridge, ONT de outro
 fabricante, ONT Fiberhome com PPPoE e Wi-Fi, remover e gravar) estão prontas em
 `deploy/env/worker.rp1300-ib.env.example`. A leitura do bridge e a da ONT Fiberhome roteada
-já foram conferidas com respostas reais; a da ONT de outro fabricante ainda depende de
-captura real (`probe.js`), e sem ela esse tipo não liga.
+e a da ONT de outro fabricante (VEIP, TP-Link XC220-G3 em 2026-12-28) já foram conferidas com
+respostas reais.
 
 Tipos de serviço: o perfil escolhe a sequência com `profile.js create ... --service
 bridge|veip|router`. `veip` usa `OLT_WRITE_SERVICE_VEIP` e `router` usa
@@ -117,7 +117,7 @@ Repita 3.1 a 3.5 com uma ONU de bancada de cada tipo que for usar.
 
 | # | Teste | Esperado | Resultado |
 |---|---|---|---|
-| 3B.1 | Perfil `veip`, ONT de outro fabricante | VLAN entregue; o painel avisa que PPPoE e Wi-Fi ficam na ONT | |
+| 3B.1 | Perfil `veip`, ONT de outro fabricante pré-configurada com PPPoE na VLAN 1001 | A OLT troca a 1001 pela VLAN da PON e o PPPoE sobe; o painel avisa que PPPoE e Wi-Fi ficam na ONT e que a WAN precisa sair marcada | |
 | 3B.2 | Perfil `router`, ONT Fiberhome Wi-Fi 6 | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
 | 3B.3 | Detalhe da operação e `operation_steps` no banco | Senhas como `***`; `operations.customer` nulo ao final | |
 | 3B.4 | Perfil `router --wifi wifi6` em ONT de banda única | A OLT recusa o 5 GHz (`onu not support 5g wifi`); operação para no serviço, autorização listada como aplicada | |
