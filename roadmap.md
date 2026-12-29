@@ -108,4 +108,8 @@
 
 ## Acesso externo HTTPS (olt.gtechsolucoesti.com.br)
 - [x] Arquivo Nginx pronto e roteiro de emissão/renovação de certificado SSL (Let's Encrypt) gerados nos Arquivos.
-- [ ] Aplicar na VM: redirecionamento de portas 80/443, certificado Certbot, configuração do Nginx e `PUBLIC_ORIGIN` na API (depende da VM do usuário).
+- [x] Aplicado e validado na VM em 2026-12-29: certificado Let's Encrypt emitido (validade 2027-03-29), Nginx HTTPS e acesso externo confirmados no celular via 5G e no navegador.
+
+## Próximos passos
+- [ ] Gestão de usuários no painel com perfil de acesso (cadastro, papéis/permissões, troca de senha e bloqueio/remoção).
+- [ ] Responsividade do painel para qualquer tela (celular em campo, tablet e desktop).
