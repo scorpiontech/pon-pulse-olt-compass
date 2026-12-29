@@ -104,4 +104,8 @@
 - [x] Sequência e leitura VEIP sem troca: mesma VLAN na OLT e na WAN da ONT; leitura recusa linha com troca.
 - [x] Avisos do painel dizem que a WAN da ONT precisa sair marcada na mesma VLAN do provisionamento.
 - [x] 37 testes do painel e 178 da API/worker, pacote 0.8.2 e roteiro da VM.
-- [ ] Conferir na VM: provisionar a XC220-G3 pelo painel com perfil `veip` e ver o PPPoE subir no MikroTik na VLAN da PON.
+- [x] Conferido na VM em 2026-12-29 (`op_30`): XC220-G3 (`HG260`) provisionada pelo painel com perfil `veip` na PON 1/1/1 e `<pppoe-gtech@gtech>` conectado na `vlan3001` no MikroTik.
+
+## Acesso externo HTTPS (olt.gtechsolucoesti.com.br)
+- [x] Arquivo Nginx pronto e roteiro de emissão/renovação de certificado SSL (Let's Encrypt) gerados nos Arquivos.
+- [ ] Aplicar na VM: redirecionamento de portas 80/443, certificado Certbot, configuração do Nginx e `PUBLIC_ORIGIN` na API (depende da VM do usuário).
