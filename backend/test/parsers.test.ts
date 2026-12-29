@@ -376,24 +376,27 @@ describe("autorização e serviço Bridge — captura de 2026-12-20", () => {
     expect(pattern.test("onu(1 1 1) not authed.\nCommand executes failed.")).toBe(false);
   });
 });
-describe("ONT de outro fabricante (VEIP) — captura de 2026-12-28 (TP-Link XC220-G3, tipo HG260)", () => {
+describe("ONT de outro fabricante (VEIP transparente) — captura de 2026-12-28 (TP-Link XC220-G3, tipo HG260)", () => {
   const t = real("show-onu-running-config.1-1-4.2026-12-28.txt");
   const ok = (vars: object = {}, text = t) => renderPattern(VEIP_EXPECT, { ...VEIP_VARS, ...vars }).test(text);
-  it("aprova a troca da VLAN de pré-configuração 1001 pela VLAN do provisionamento", () => {
-    expect(ok()).toBe(true);
+  const only = (n: number) => t.split("\n").filter((l) => !l.includes("onu veip") || l.includes(`onuveip ${n} `)).join("\n");
+  it("aprova a VEIP com a VLAN do provisionamento e sem troca de VLAN", () => {
+    expect(only(1)).toContain("onuveip 1 cvlan-tpid 33024 cvlan-id 3001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 65535");
+    expect(ok({}, only(1))).toBe(true);
   });
-  it("recusa outra VLAN, outra ONU, VLAN com o mesmo prefixo e a VEIP sem troca de VLAN", () => {
-    expect(ok({ vlan: 3002 })).toBe(false);
-    expect(ok({ vlan: 300 })).toBe(false);
-    expect(ok({ onu: 5 })).toBe(false);
-    const semTroca = t.split("\n").filter((l) => !l.includes("onuveip 2")).join("\n");
-    expect(semTroca).toContain("onuveip 1 cvlan-tpid 33024 cvlan-id 3001");
-    expect(ok({}, semTroca)).toBe(false);
+  it("recusa outra VLAN, outra ONU, VLAN com o mesmo prefixo e a VEIP com troca de VLAN", () => {
+    expect(ok({ vlan: 3002 }, only(1))).toBe(false);
+    expect(ok({ vlan: 300 }, only(1))).toBe(false);
+    expect(ok({ onu: 5 }, only(1))).toBe(false);
+    expect(only(2)).toContain("onuveip 2 cvlan-tpid 33024 cvlan-id 1001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 3001");
+    expect(ok({}, only(2))).toBe(false);
+    expect(ok({ vlan: 1001 }, only(2))).toBe(false);
     expect(ok({}, "onu(1 1 4) not authed.\nCommand executes failed.")).toBe(false);
   });
-  it("a sequência do exemplo marca a ONT na 1001 e entrega na VLAN do provisionamento, só na ONU alvo", () => {
+  it("a sequência do exemplo aplica a VLAN do provisionamento sem troca, só na ONU alvo", () => {
     const cmds = renderCommands(envValue("OLT_WRITE_SERVICE_VEIP"), { ...VEIP_VARS, serial: "SYNT00000001", model: "HG260" } as TemplateVars);
-    expect(cmds).toEqual(["interface pon 1/1/1", "onu veip 4 cvlan-tpid 33024 cvlan-id 1001 cvlan-cos 0 trans-vlan-tpid 33024 trans-vlan-id 3001 trans-vlan-cos 0", "exit"]);
+    expect(cmds).toEqual(["interface pon 1/1/1", "onu veip 4 cvlan-tpid 33024 cvlan-id 3001 cvlan-cos 0", "exit"]);
+    expect(envValue("OLT_WRITE_SERVICE_VEIP")).not.toContain("trans-vlan");
     expect(envValue("OLT_READ_SERVICE_VEIP")).toBe("show onu running-config {frame}/{slot}/{pon} {onu}");
   });
 });

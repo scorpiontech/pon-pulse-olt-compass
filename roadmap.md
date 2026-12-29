@@ -99,8 +99,9 @@
 - [x] Navegador conferido, 37 testes do painel e 174 da API/worker, pacote 0.8.0 e roteiro da VM.
 - [ ] Validar pré-configuração ACL e Wi-Fi manual na ONT real (depende da bancada do usuário).
 
-## ONT de outro fabricante com troca de VLAN na VEIP (0.8.1)
-- [x] Sequência e leitura VEIP pela captura real de 2026-12-28 (TP-Link XC220-G3, tipo HG260): ONT na 1001, OLT entrega na VLAN da PON.
-- [x] Avisos do painel dizem que a WAN da ONT precisa sair marcada na VLAN de pré-configuração.
-- [x] 37 testes do painel e 178 da API/worker, pacote 0.8.1 e roteiro da VM.
-- [ ] Conferir na VM: provisionar a XC220-G3 pelo painel com perfil `veip` e ver o PPPoE subir no MikroTik.
+## ONT de outro fabricante com VEIP transparente (0.8.2, substitui a troca de VLAN da 0.8.1)
+- [x] Troca de VLAN na VEIP descartada: testada em 2026-12-29 nos dois sentidos e com dois perfis de serviço, sem funcionar.
+- [x] Sequência e leitura VEIP sem troca: mesma VLAN na OLT e na WAN da ONT; leitura recusa linha com troca.
+- [x] Avisos do painel dizem que a WAN da ONT precisa sair marcada na mesma VLAN do provisionamento.
+- [x] 37 testes do painel e 178 da API/worker, pacote 0.8.2 e roteiro da VM.
+- [ ] Conferir na VM: provisionar a XC220-G3 pelo painel com perfil `veip` e ver o PPPoE subir no MikroTik na VLAN da PON.

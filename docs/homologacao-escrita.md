@@ -117,7 +117,7 @@ Repita 3.1 a 3.5 com uma ONU de bancada de cada tipo que for usar.
 
 | # | Teste | Esperado | Resultado |
 |---|---|---|---|
-| 3B.1 | Perfil `veip`, ONT de outro fabricante pré-configurada com PPPoE na VLAN 1001 | A OLT troca a 1001 pela VLAN da PON e o PPPoE sobe; o painel avisa que PPPoE e Wi-Fi ficam na ONT e que a WAN precisa sair marcada | |
+| 3B.1 | Perfil `veip`, ONT de outro fabricante com PPPoE na WAN marcada na mesma VLAN do provisionamento | A OLT guarda a VEIP sem troca de VLAN e o PPPoE sobe nessa VLAN; o painel avisa que PPPoE e Wi-Fi ficam na ONT e que a WAN precisa sair marcada na mesma VLAN | |
 | 3B.2 | Perfil `router`, ONT Fiberhome Wi-Fi 6 | PPPoE sobe; Wi-Fi 2,4 e 5 GHz com o nome e a senha digitados | |
 | 3B.3 | Detalhe da operação e `operation_steps` no banco | Senhas como `***`; `operations.customer` nulo ao final | |
 | 3B.4 | Perfil `router --wifi wifi6` em ONT de banda única | A OLT recusa o 5 GHz (`onu not support 5g wifi`); operação para no serviço, autorização listada como aplicada | |

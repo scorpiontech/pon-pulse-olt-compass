@@ -236,7 +236,7 @@ export const SERVICE_TYPE_LABEL: Record<ServiceType, string> = {
 };
 /** O que o tipo de serviço aplica na OLT, para a prévia. */
 export function serviceSummary(type: ServiceType, vlan: number, lanPort: number, wifiRadio?: WifiRadio | null): string {
-  if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT`;
+  if (type === "veip") return `VLAN ${vlan} entregue à ONT (VEIP); PPPoE e Wi-Fi são configurados na própria ONT, com a WAN marcada na mesma VLAN ${vlan}`;
   if (type === "router" && wifiRadio === "manual") return `PPPoE na VLAN ${vlan} e IPv4/IPv6 pela OLT; Wi-Fi e acesso remoto configurados manualmente na ONT`;
   if (type === "router") return `PPPoE na VLAN ${vlan} e ${WIFI_RADIO_LABEL[wifiRadio ?? DEFAULT_WIFI_RADIO]} configurados pela OLT`;
   return `VLAN ${vlan} sem tag na porta LAN ${lanPort} (PPPoE no roteador do cliente)`;
