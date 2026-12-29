@@ -269,3 +269,11 @@ um perfil 2 (`cvlan tag`, `translate enable`), nos dois sentidos.
 O perfil `veip` já criado continua valendo; não é preciso recriar nem aprovar de novo.
 Numa ONU que já recebeu `onu veip` à mão, remova-a antes de provisionar pelo painel: a OLT recusa
 uma segunda VEIP com o mesmo `cvlan-id`.
+
+## Usuários pelo painel e telas adaptadas ao celular (0.9.0)
+
+Sem migração de banco e sem mudança no `worker.env`. Depois de atualizar, o administrador
+encontra o item **Usuários** no menu: cria uma conta por pessoa, escolhe o perfil
+(visualizador, operador ou administrador), redefine senha e desativa contas. Cada pessoa troca
+a própria senha no botão com o nome dela, no topo da tela. O procedimento
+`node dist/tools/user.js` continua disponível no servidor para recuperar o acesso.

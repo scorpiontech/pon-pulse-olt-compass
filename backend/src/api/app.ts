@@ -23,13 +23,14 @@ import type {
   CustomerAccess,
   ServiceType,
   ServiceVlan,
+  UserAccount,
   WifiRadio,
 } from "../contract/types.js";
-import { onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem, wifiRadioOf } from "../contract/types.js";
+import { passwordProblem, userChangeProblem, usernameProblem, onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem, wifiRadioOf } from "../contract/types.js";
 import { iso, tx, type Db } from "../db.js";
 import { initialChecks, planFor, serviceCapabilityId } from "../operations/plan.js";
 import { OLT_MODEL } from "../olt.js";
-import { authenticate, csrfMatches, hasRole, login, revoke, toSession, type AuthContext } from "./auth.js";
+import { authenticate, changeOwnPassword, csrfMatches, hashPassword, hasRole, login, revoke, toSession, type AuthContext } from "./auth.js";
 import { HttpError, notFound } from "./errors.js";
 import {
   alarmView,
@@ -533,6 +534,92 @@ export async function buildApp({ db, cfg, oltId, logger = false }: AppDeps): Pro
   // ---- VLANs de serviço ----
   // Cadastro local (PostgreSQL): nenhuma rota daqui fala com a OLT nem cria VLAN nela.
   const vlanView = (r: Row): ServiceVlan => ({ id: ids.vlan(r.id), vlan: r.vlan, description: r.description, ponId: r.pon_id ? ids.pon(r.pon_id) : null, ponLabel: r.pon_label ?? null });
+  app.post("/api/v1/session/password", { preHandler: guard("viewer", "trocar a própria senha") }, async (req, reply) => {
+    const body = z.strictObject({ currentPassword: z.string().min(1).max(256), newPassword: z.string().max(256) }).parse(req.body);
+    const problem = passwordProblem(body.newPassword);
+    if (problem) throw new HttpError(400, "invalid_request", problem);
+    const auth = req.auth as AuthContext;
+    try {
+      await changeOwnPassword(db, cfg, auth, body.currentPassword, body.newPassword, req.ip);
+    } catch (e) {
+      await audit(req, "session.password", ids.user(auth.user.id), "denied", { reason: e instanceof HttpError ? e.code : "error" });
+      throw e;
+    }
+    await audit(req, "session.password", ids.user(auth.user.id), "succeeded");
+    return reply.status(204).send();
+  });
+
+  // ---- Usuários do painel (só administrador) ----
+  const USER_SELECT = `select u.id, u.username, u.role, u.disabled_at, u.created_at,
+       (select max(s.last_seen_at) from sessions s where s.user_id = u.id) as last_seen_at from users u`;
+  const userView = (r: Row): UserAccount => ({
+    id: ids.user(r.id),
+    username: r.username,
+    role: r.role,
+    active: r.disabled_at === null,
+    createdAt: iso(r.created_at) as string,
+    lastSeenAt: iso(r.last_seen_at),
+  });
+  const roleSchema = z.enum(["viewer", "operator", "admin"]);
+
+  app.get("/api/v1/users", { preHandler: guard("admin", "consultar usuários") }, async (): Promise<{ items: UserAccount[] }> => ({
+    items: (await db.query(`${USER_SELECT} order by u.username`)).rows.map(userView),
+  }));
+
+  app.post("/api/v1/users", { preHandler: guard("admin", "cadastrar usuários") }, async (req, reply) => {
+    const body = z.strictObject({ username: z.string().max(64), role: roleSchema, password: z.string().max(256) }).parse(req.body);
+    const username = body.username.trim().toLowerCase();
+    const problem = usernameProblem(username) ?? passwordProblem(body.password);
+    if (problem) throw new HttpError(400, "invalid_request", problem);
+    let id: number;
+    try {
+      id = (await db.query("insert into users (username, password_hash, role) values ($1, $2, $3) returning id", [username, await hashPassword(body.password), body.role])).rows[0].id as number;
+    } catch (e) {
+      if ((e as { code?: string }).code !== "23505") throw e;
+      await audit(req, "user.create", null, "blocked", { username, reason: "duplicate" });
+      throw new HttpError(409, "user_exists", `O usuário ${username} já existe.`);
+    }
+    await audit(req, "user.create", ids.user(id), "succeeded", { username, role: body.role });
+    return reply.status(201).send(userView((await db.query(`${USER_SELECT} where u.id = $1`, [id])).rows[0]));
+  });
+
+  app.patch("/api/v1/users/:id", { preHandler: guard("admin", "alterar usuários") }, async (req) => {
+    const id = idParam(req, "usr", "Usuário");
+    const body = z.strictObject({ role: roleSchema.optional(), active: z.boolean().optional(), password: z.string().max(256).optional() }).parse(req.body);
+    const change = {
+      ...(body.role !== undefined ? { role: body.role } : {}),
+      ...(body.active !== undefined ? { active: body.active } : {}),
+      ...(body.password !== undefined ? { password: body.password } : {}),
+    };
+    const actor = (req.auth as AuthContext).user;
+    const problem = userChangeProblem(ids.user(actor.id), ids.user(id), change);
+    if (problem) {
+      await audit(req, "user.update", ids.user(id), "blocked", { reason: actor.id === id ? "self" : "invalid" });
+      throw new HttpError(400, "invalid_request", problem);
+    }
+    const hash = change.password !== undefined ? await hashPassword(change.password) : null;
+    const found = await tx(db, async (c) => {
+      const r = await c.query(
+        `update users set role = coalesce($2, role), password_hash = coalesce($3, password_hash),
+                disabled_at = case when $4::boolean is null then disabled_at when $4 then null else coalesce(disabled_at, now()) end
+          where id = $1`,
+        [id, change.role ?? null, hash, change.active ?? null],
+      );
+      if (!r.rowCount) return false;
+      // Senha redefinida ou conta desativada: quem estava logado com ela sai na hora.
+      if (hash !== null || change.active === false) await c.query("update sessions set revoked_at = now() where user_id = $1 and revoked_at is null", [id]);
+      return true;
+    });
+    if (!found) throw notFound("Usuário");
+    // A senha nunca entra na auditoria: só o fato de ter sido redefinida.
+    await audit(req, "user.update", ids.user(id), "succeeded", {
+      ...(change.role !== undefined ? { role: change.role } : {}),
+      ...(change.active !== undefined ? { active: change.active } : {}),
+      ...(hash !== null ? { passwordReset: true } : {}),
+    });
+    return userView((await db.query(`${USER_SELECT} where u.id = $1`, [id])).rows[0]);
+  });
+
   async function serviceVlans(c: { query: Db["query"] } = db): Promise<ServiceVlan[]> {
     const r = await c.query("select v.*, p.label as pon_label from service_vlans v left join pon_ports p on p.id = v.pon_id where v.olt_id = $1 order by (v.pon_id is null), p.number, v.vlan", [oltId]);
     return r.rows.map(vlanView);

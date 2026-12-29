@@ -17,6 +17,7 @@ import type {
   Quality,
   Role,
   ServiceVlan,
+  UserAccount,
 } from "../types";
 
 /** Dados 100% sintéticos: seriais, modelos e leituras não representam equipamentos reais. */
@@ -120,6 +121,7 @@ export interface DemoState {
   alarms: Alarm[];
   profiles: Profile[];
   vlans: ServiceVlan[];
+  users: UserAccount[];
   operations: OpRecord[];
   previews: Map<string, PreviewRecord>;
   idempotency: Map<string, string>;
@@ -526,6 +528,12 @@ export function buildDemoState(now: number = Date.now()): DemoState {
     alarms: [],
     profiles,
     vlans: [],
+    users: [
+      { id: "usr_admin", username: "admin.demo", role: "admin", active: true, createdAt: iso(now - 90 * 86400_000), lastSeenAt: iso(now - 120_000) },
+      { id: "usr_operator", username: "operador.demo", role: "operator", active: true, createdAt: iso(now - 60 * 86400_000), lastSeenAt: iso(now - 3 * 3600_000) },
+      { id: "usr_viewer", username: "visualizador.demo", role: "viewer", active: true, createdAt: iso(now - 30 * 86400_000), lastSeenAt: iso(now - 2 * 86400_000) },
+      { id: "usr_campo", username: "tecnico.campo", role: "operator", active: false, createdAt: iso(now - 10 * 86400_000), lastSeenAt: null },
+    ],
     operations: [],
     previews: new Map(),
     idempotency: new Map(),

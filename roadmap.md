@@ -110,6 +110,10 @@
 - [x] Arquivo Nginx pronto e roteiro de emissão/renovação de certificado SSL (Let's Encrypt) gerados nos Arquivos.
 - [x] Aplicado e validado na VM em 2026-12-29: certificado Let's Encrypt emitido (validade 2027-03-29), Nginx HTTPS e acesso externo confirmados no celular via 5G e no navegador.
 
-## Próximos passos
-- [ ] Gestão de usuários no painel com perfil de acesso (cadastro, papéis/permissões, troca de senha e bloqueio/remoção).
-- [ ] Responsividade do painel para qualquer tela (celular em campo, tablet e desktop).
+## Usuários com perfil de acesso e painel em qualquer tela (0.9.0)
+- [x] Tela Usuários (só administrador): criar conta, mudar perfil, redefinir senha, desativar e reativar; troca da própria senha no menu da conta.
+- [x] Perfis confirmados pelo usuário em 2026-12-29: os três atuais (visualizador, operador, administrador).
+- [x] Administrador não rebaixa nem desativa a própria conta; senha redefinida ou conta desativada encerra as sessões.
+- [x] Painel adaptado a celular e tablet: menu lateral recolhível, listas em cartões (ONUs, descobertas, alarmes, operações), filtros e formulários em coluna.
+- [x] Testes do painel e da API/worker com PostgreSQL, conferência no navegador em 375, 608, 820 e 1280 px, pacote 0.9.0 e roteiro da VM.
+- [ ] Aplicar a 0.9.0 na VM e criar uma conta para cada técnico (depende da VM do usuário).

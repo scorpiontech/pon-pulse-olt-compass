@@ -40,7 +40,7 @@ export const Route = createFileRoute("/")({
 function StatCard<T>({ label, metric, format, tone, hint }: { label: string; metric: Metric<T>; format: (v: T) => string; tone?: string; hint?: string }) {
   return (
     <div className="rounded-lg border bg-card p-3.5">
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
         <p className="text-xs text-muted-foreground">{label}</p>
         <QualityPill quality={metric.quality} />
       </div>
@@ -74,7 +74,7 @@ function Cards({ d }: { d: Dashboard }) {
       <StatCard label="Descobertas pendentes" metric={d.pendingDiscoveries} format={n} tone="text-info" hint="fora das autorizadas" />
       <StatCard label="CPU" metric={d.cpu} format={fmtPercent} hint={d.cpu.scope} />
       <div className="rounded-lg border bg-card p-3.5">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1.5">
           <p className="text-xs text-muted-foreground">Uptime</p>
           <QualityPill quality={d.agentUptimeSeconds.quality} />
         </div>

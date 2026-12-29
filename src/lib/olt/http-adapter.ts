@@ -73,5 +73,9 @@ export function createHttpApi(base: string): OltApi {
     getVlans: () => list("/vlans"),
     createVlan: (input) => call("POST", "/vlans", input),
     deleteVlan: (id) => call<void>("DELETE", `/vlans/${encodeURIComponent(id)}`),
+    getUsers: () => list("/users"),
+    createUser: (input) => call("POST", "/users", input),
+    updateUser: (id, change) => call("PATCH", `/users/${encodeURIComponent(id)}`, change),
+    changeOwnPassword: (input) => call<void>("POST", "/session/password", input),
   };
 }

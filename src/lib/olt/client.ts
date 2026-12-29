@@ -23,6 +23,9 @@ import type {
   SystemInfo,
   TrafficHistory,
   Uplink,
+  UserAccount,
+  UserCreateInput,
+  UserUpdateInput,
 } from "./types";
 
 export { ApiError } from "./errors";
@@ -55,6 +58,12 @@ export interface OltApi {
   getVlans(): Promise<ServiceVlan[]>;
   createVlan(input: ServiceVlanInput): Promise<ServiceVlan>;
   deleteVlan(id: string): Promise<void>;
+  /** Contas do painel: só o administrador consulta e altera. */
+  getUsers(): Promise<UserAccount[]>;
+  createUser(input: UserCreateInput): Promise<UserAccount>;
+  updateUser(id: string, change: UserUpdateInput): Promise<UserAccount>;
+  /** Troca a senha de quem está logado; exige a senha atual. */
+  changeOwnPassword(input: { currentPassword: string; newPassword: string }): Promise<void>;
   /** Só existe no modo demonstração. */
   setDemoOutcome?(outcome: DemoOutcome): void;
 }

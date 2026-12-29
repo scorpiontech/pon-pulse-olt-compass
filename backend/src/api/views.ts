@@ -28,6 +28,7 @@ export const ids = {
   discovery: (n: number) => `dsc_${n}`,
   profile: (n: number) => `prf_${n}`,
   vlan: (n: number) => `vln_${n}`,
+  user: (n: number) => `usr_${n}`,
   operation: (n: number) => `op_${n}`,
 };
 export function parseId(prefix: string, value: string): number | null {

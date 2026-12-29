@@ -56,5 +56,6 @@ export const q = {
       refetchInterval: (query) => (query.state.data && query.state.data.finishedAt ? false : 700),
     }),
   vlans: () => queryOptions({ queryKey: ["vlans"], queryFn: () => getApi().getVlans(), staleTime: 30_000 }),
+  users: () => queryOptions({ queryKey: ["users"], queryFn: () => getApi().getUsers(), staleTime: 30_000 }),
   system: () => queryOptions({ queryKey: ["system"], queryFn: () => getApi().getSystem(), staleTime: 30_000 }),
 };

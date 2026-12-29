@@ -4,7 +4,7 @@ import { buildDemoState } from "@/lib/olt/demo/state";
 import { computeRates } from "@/lib/olt/traffic";
 import { opticalFreshness, withOpticalFreshness } from "@/lib/olt/optics";
 import { newIdempotencyKey } from "@/lib/olt/idempotency";
-import { authorizeType, onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, serviceSummary, serviceVlanProblem, vlanChoicesFor, wifiRadioOf } from "@/lib/olt/types";
+import { passwordProblem, userChangeProblem, usernameProblem, authorizeType, onuLabelProblem, customerAccessProblem, profileServiceLabel, resolveServiceVlan, serviceSummary, serviceVlanProblem, vlanChoicesFor, wifiRadioOf } from "@/lib/olt/types";
 
 const s = (t: number, inO: bigint, outO: bigint, ifIndex = 17) => ({ t, ifIndex, inOctets: inO, outOctets: outO });
 
@@ -342,5 +342,37 @@ describe("descoberta sob demanda", () => {
     await expect(api.refreshDiscoveries()).rejects.toMatchObject({ status: 429 });
     await api.createSession({ username: "visualizador", password: "demo" });
     await expect(api.refreshDiscoveries()).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("usuários e perfis de acesso", () => {
+  it("usuário: 3 a 32 caracteres minúsculos; senha com ao menos 12 caracteres", () => {
+    expect(usernameProblem("joao.silva")).toBeNull();
+    for (const bad of ["ab", "Joao", "joao silva", "a".repeat(33)]) expect(usernameProblem(bad), bad).not.toBeNull();
+    expect(passwordProblem("12345678901")).toMatch(/12 caracteres/);
+    expect(passwordProblem("123456789012")).toBeNull();
+  });
+  it("administrador não muda o próprio perfil, não se desativa e não redefine a própria senha por aqui", () => {
+    expect(userChangeProblem("usr_1", "usr_1", { role: "viewer" })).toMatch(/próprio perfil/);
+    expect(userChangeProblem("usr_1", "usr_1", { active: false })).toMatch(/própria conta/);
+    expect(userChangeProblem("usr_1", "usr_1", { password: "nova-senha-forte-1" })).toMatch(/Alterar minha senha/);
+    expect(userChangeProblem("usr_1", "usr_2", { role: "viewer", active: false })).toBeNull();
+    expect(userChangeProblem("usr_1", "usr_2", { password: "curta" })).toMatch(/12 caracteres/);
+    expect(userChangeProblem("usr_1", "usr_2", {})).toMatch(/Nenhuma alteração/);
+  });
+  it("demonstração: só o administrador vê e altera usuários; nome repetido é recusado", async () => {
+    const api = createDemoApi();
+    const created = await api.createUser({ username: "tecnico.novo", role: "operator", password: "senha-de-campo-1" });
+    expect(created).toMatchObject({ username: "tecnico.novo", role: "operator", active: true, lastSeenAt: null });
+    expect(created).not.toHaveProperty("password");
+    await expect(api.createUser({ username: "tecnico.novo", role: "viewer", password: "senha-de-campo-1" })).rejects.toMatchObject({ status: 409, code: "user_exists" });
+    expect(await api.updateUser(created.id, { role: "viewer", active: false })).toMatchObject({ role: "viewer", active: false });
+    await expect(api.updateUser("usr_admin", { active: false })).rejects.toMatchObject({ status: 400 });
+    for (const user of ["operador", "visualizador"]) {
+      await api.createSession({ username: user, password: "x" });
+      await expect(api.getUsers(), user).rejects.toMatchObject({ status: 403 });
+      await expect(api.createUser({ username: "outro.user", role: "admin", password: "senha-de-campo-1" }), user).rejects.toMatchObject({ status: 403 });
+      await expect(api.updateUser(created.id, { role: "admin" }), user).rejects.toMatchObject({ status: 403 });
+    }
   });
 });

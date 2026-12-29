@@ -92,6 +92,25 @@ export async function authenticate(db: Db, token: string | undefined): Promise<A
   };
 }
 
+/** Troca a senha de quem está logado. Erros na senha atual contam no mesmo limite do login. */
+export async function changeOwnPassword(db: Db, cfg: ApiConfig, auth: AuthContext, current: string, next: string, ip: string): Promise<void> {
+  const fails = await db.query(
+    "select count(*)::int as n from login_attempts where not success and username = $1 and at > now() - make_interval(mins => $2)",
+    [auth.user.name, cfg.LOGIN_WINDOW_MINUTES],
+  );
+  if ((fails.rows[0] as { n: number }).n >= cfg.LOGIN_MAX_FAILURES)
+    throw new HttpError(429, "too_many_attempts", `Muitas tentativas. Aguarde ${cfg.LOGIN_WINDOW_MINUTES} minutos.`);
+  const u = (await db.query("select password_hash from users where id = $1", [auth.user.id])).rows[0];
+  const ok = u ? await verify(u.password_hash as string, current).catch(() => false) : false;
+  if (!ok) {
+    await db.query("insert into login_attempts (username, ip, success) values ($1, $2, false)", [auth.user.name, ip]);
+    throw new HttpError(400, "wrong_password", "A senha atual não confere.");
+  }
+  await db.query("update users set password_hash = $2 where id = $1", [auth.user.id, await hashPassword(next)]);
+  // As outras sessões da conta caem; a que fez a troca continua.
+  await db.query("update sessions set revoked_at = now() where user_id = $1 and revoked_at is null and token_hash <> $2", [auth.user.id, auth.tokenHash]);
+}
+
 export async function revoke(db: Db, tokenHash: Buffer): Promise<void> {
   await db.query("update sessions set revoked_at = now() where token_hash = $1 and revoked_at is null", [tokenHash]);
 }

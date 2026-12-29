@@ -17,7 +17,7 @@ import type {
   Session,
   Uplink,
 } from "../types";
-import { authorizeType, onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../types";
+import { authorizeType, passwordProblem, userChangeProblem, usernameProblem, ROLES, onuLabelProblem, customerAccessProblem, resolveServiceVlan, SERVICE_TYPE_LABEL, serviceSummary, serviceVlanProblem } from "../types";
 import {
   buildDemoState,
   iso,
@@ -693,6 +693,46 @@ export function createDemoApi(seedNow?: number): OltApi {
       const s = st();
       if (!s.vlans.some((v) => v.id === id)) throw new ApiError(404, "not_found", "VLAN não encontrada.");
       s.vlans = s.vlans.filter((v) => v.id !== id);
+    },
+
+    async getUsers() {
+      await wait();
+      requireRole(["admin"], "consultar usuários");
+      return [...st().users].sort((a, b) => a.username.localeCompare(b.username));
+    },
+
+    async createUser(input) {
+      await wait();
+      requireRole(["admin"], "cadastrar usuários");
+      const s = st();
+      const username = String(input.username ?? "").trim().toLowerCase();
+      const problem = usernameProblem(username) ?? passwordProblem(input.password) ?? (ROLES.includes(input.role) ? null : "Perfil de acesso inválido.");
+      if (problem) throw new ApiError(400, "invalid_request", problem);
+      if (s.users.some((u) => u.username === username)) throw new ApiError(409, "user_exists", `O usuário ${username} já existe.`);
+      // A senha não é guardada no modo demonstração.
+      const created = { id: `usr_${Date.now().toString(36)}`, username, role: input.role, active: true, createdAt: iso(Date.now()), lastSeenAt: null };
+      s.users.push(created);
+      return created;
+    },
+
+    async updateUser(id, change) {
+      await wait();
+      requireRole(["admin"], "alterar usuários");
+      const s = st();
+      const current = s.users.find((u) => u.id === id);
+      if (!current) throw new ApiError(404, "not_found", "Usuário não encontrado.");
+      const problem = userChangeProblem(userFor(s.role).id, id, change);
+      if (problem) throw new ApiError(400, "invalid_request", problem);
+      const next = { ...current, ...(change.role !== undefined ? { role: change.role } : {}), ...(change.active !== undefined ? { active: change.active } : {}) };
+      s.users = s.users.map((u) => (u.id === id ? next : u));
+      return next;
+    },
+
+    async changeOwnPassword({ currentPassword, newPassword }) {
+      await wait();
+      if (!currentPassword) throw new ApiError(400, "wrong_password", "A senha atual não confere.");
+      const problem = passwordProblem(newPassword);
+      if (problem) throw new ApiError(400, "invalid_request", problem);
     },
 
     async getSystem() {

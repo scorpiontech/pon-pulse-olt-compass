@@ -44,6 +44,10 @@ tanto para o adaptador de demonstração quanto para o modo real (`src/lib/olt/h
 | GET | `/vlans` | `{ items: ServiceVlan[] }` | visualizador |
 | POST | `/vlans` | `ServiceVlan` (corpo `ServiceVlanInput`; 409 `vlan_exists`) | administrador |
 | DELETE | `/vlans/:id` | 204 | administrador |
+| POST | `/session/password` | 204 (corpo `{ currentPassword, newPassword }`; 400 `wrong_password`) | qualquer sessão |
+| GET | `/users` | `{ items: UserAccount[] }` | administrador |
+| POST | `/users` | `UserAccount` (corpo `UserCreateInput`; 409 `user_exists`) | administrador |
+| PATCH | `/users/:id` | `UserAccount` (corpo `UserUpdateInput`) | administrador |
 
 `GET /system` foi acrescentado ao contrato original para alimentar a tela de Configuração
 (firmware reportado, capacidades, coletores e perfis).
@@ -124,3 +128,17 @@ CAP_DISCOVERY. Enfileira `discovery_refresh` com prioridade 10 no worker local; 
 ONUs e não altera inventário. Uma solicitação por OLT a cada 30 segundos e nunca duas
 pendentes. Aguarda até 25 s; retorna completed, failed ou queued (a lista continua sendo
 revalidada pelo painel). Falha de leitura preserva todas as descobertas anteriores.
+
+## Usuários do painel
+
+`UserAccount` nunca traz senha nem hash. Nome de usuário: 3 a 32 caracteres minúsculos
+(`usernameProblem`); senha: 12 a 128 caracteres (`passwordProblem`). `PATCH /users/:id` muda só
+os campos enviados; `password` redefine a senha e `active: false` desativa a conta, e ambos
+encerram as sessões abertas dela. A mudança de perfil vale na requisição seguinte. Um
+administrador não altera a própria conta por essa rota (`userChangeProblem`), o que garante
+sempre um administrador ativo. `POST /session/password` exige a senha atual, mantém a sessão
+que fez a troca e encerra as outras; erros contam no limite de tentativas do login. A
+auditoria (`user.create`, `user.update`, `session.password`) registra quem, o quê e o
+resultado, nunca a senha. Não há migração: usa as tabelas `users` e `sessions` existentes.
+O procedimento `node dist/tools/user.js` continua valendo para criar o primeiro administrador
+ou recuperar o acesso pelo servidor.

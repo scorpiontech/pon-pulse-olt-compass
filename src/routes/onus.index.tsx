@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Empty, MetricValue, OnuStatusPill, PageHeader, Pager, Panel, Pill, QueryState } from "@/components/olt/ui";
+import { Empty, Field, MetricValue, OnuStatusPill, PageHeader, Pager, Panel, Pill, QueryState } from "@/components/olt/ui";
 import { fmtDateTime, fmtDbm } from "@/lib/olt/format";
 import { toast } from "sonner";
 import { getApi } from "@/lib/olt/client";
@@ -122,6 +122,33 @@ function OnusPage() {
               list.length === 0 ? (
                 <Empty>Nenhuma descoberta pendente.</Empty>
               ) : (
+                <>
+                <ul className="divide-y md:hidden">
+                  {list.map((d) => (
+                    <li key={d.id} className="space-y-3 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="break-all font-mono text-sm font-medium">{d.serial}</span>
+                        <Pill tone="muted">PON {d.ponLabel}</Pill>
+                      </div>
+                      <dl className="grid grid-cols-2 gap-3">
+                        <Field label="Modelo">{d.model}</Field>
+                        <Field label="Perfis compatíveis">{d.compatibleProfileIds.length > 0 ? d.compatibleProfileIds.length : <Pill tone="warning">Nenhum perfil</Pill>}</Field>
+                        <Field label="Primeira detecção"><span className="font-mono text-xs">{fmtDateTime(d.firstSeenAt)}</span></Field>
+                        <Field label="Última detecção"><span className="font-mono text-xs">{fmtDateTime(d.lastSeenAt)}</span></Field>
+                      </dl>
+                      {canProvision ? (
+                        <Button asChild className="w-full">
+                          <Link to="/operacoes" search={{ acao: "provisionar", descoberta: d.id }}>
+                            Provisionar
+                          </Link>
+                        </Button>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Seu papel (visualizador) não permite provisionar.</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -167,15 +194,17 @@ function OnusPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
+                </>
               )
             }
           </QueryState>
         </Panel>
       ) : (
         <Panel className="mt-4">
-          <div className="flex flex-wrap items-center gap-2 border-b p-3">
+          <div className="grid grid-cols-2 gap-2 border-b p-3 sm:flex sm:flex-wrap sm:items-center">
             <Select value={search.pon ?? ALL} onValueChange={(v) => set({ pon: v === ALL ? "" : v })}>
-              <SelectTrigger className="h-9 w-44" aria-label="Filtrar por PON">
+              <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Filtrar por PON">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -188,7 +217,7 @@ function OnusPage() {
               </SelectContent>
             </Select>
             <Select value={search.status ?? ALL} onValueChange={(v) => set({ status: v === ALL ? undefined : (v as OnuStatus) } as Partial<Search>)}>
-              <SelectTrigger className="h-9 w-44" aria-label="Filtrar por status">
+              <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Filtrar por status">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -198,7 +227,7 @@ function OnusPage() {
                 <SelectItem value="unknown">Desconhecido</SelectItem>
               </SelectContent>
             </Select>
-            <div className="relative min-w-52 flex-1 sm:max-w-xs">
+            <div className="relative col-span-2 min-w-0 sm:min-w-52 sm:flex-1 sm:max-w-xs">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
               <Input
                 className="h-9 pl-8 font-mono"
@@ -210,7 +239,7 @@ function OnusPage() {
               />
             </div>
             {filtered ? (
-              <Button variant="ghost" size="sm" onClick={() => void navigate({ to: ".", search: {} })}>
+              <Button variant="ghost" size="sm" className="col-span-2 justify-self-start" onClick={() => void navigate({ to: ".", search: {} })}>
                 <X className="size-3.5" /> Limpar filtros
               </Button>
             ) : null}
@@ -232,6 +261,32 @@ function OnusPage() {
                       : "Nenhuma ONU no inventário."}
                   </Empty>
                 ) : (
+                  <>
+                  <ul className="divide-y md:hidden">
+                    {page.items.map((o) => (
+                      <li key={o.id}>
+                        <Link to="/onus/$onuId" params={{ onuId: o.id }} className="block space-y-2 p-4 active:bg-muted/50" aria-label={`ONU ${o.serial}: ver detalhes`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="break-all font-mono text-sm font-medium text-primary">{o.serial}</span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <OnuStatusPill status={o.status} />
+                              {o.statusQuality === "stale" ? <Pill tone="warning">Desatualizado</Pill> : null}
+                            </span>
+                          </div>
+                          <p className="break-words text-sm">{o.label || <span className="text-muted-foreground">Cliente não informado</span>}</p>
+                          <p className="text-xs text-muted-foreground">
+                            <span className="font-mono">{o.ponLabel}:{o.onuId}</span> · {o.model}
+                          </p>
+                          <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span>RX da ONU <MetricValue metric={o.rxOnuDbm} format={fmtDbm} level={o.opticalLevel} className="text-sm" /></span>
+                            <span>RX da OLT <MetricValue metric={o.rxOltDbm} format={fmtDbm} level={o.opticalLevel} className="text-sm" /></span>
+                            {[o.rxOnuDbm, o.rxOltDbm, o.txOnuDbm].some((m) => m.quality === "stale") ? <Pill tone="warning">Óptica desatualizada</Pill> : null}
+                          </p>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden md:block">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -281,6 +336,8 @@ function OnusPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
+                  </>
                 )}
                 <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => set({ page: p })} />
               </>

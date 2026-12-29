@@ -44,6 +44,56 @@ export interface Session {
   expiresAt: string;
 }
 
+// ---- Usuários do painel ----
+/** Conta local do painel. A senha nunca volta em resposta alguma. */
+export interface UserAccount {
+  id: string;
+  username: string;
+  role: Role;
+  active: boolean;
+  createdAt: string;
+  /** Último uso de uma sessão; null se nunca entrou. */
+  lastSeenAt: string | null;
+}
+export interface UserCreateInput {
+  username: string;
+  role: Role;
+  password: string;
+}
+/** Só os campos enviados mudam. `password` redefine a senha e encerra as sessões da conta. */
+export interface UserUpdateInput {
+  role?: Role;
+  active?: boolean;
+  password?: string;
+}
+export const ROLES: readonly Role[] = ["viewer", "operator", "admin"];
+export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MAX_LENGTH = 128;
+export function usernameProblem(value: unknown): string | null {
+  if (typeof value !== "string" || !/^[a-z0-9._-]{3,32}$/.test(value)) return "O usuário deve ter de 3 a 32 caracteres: letras minúsculas, números e . _ -";
+  return null;
+}
+export function passwordProblem(value: unknown): string | null {
+  if (typeof value !== "string" || value.length < PASSWORD_MIN_LENGTH) return `A senha precisa ter ao menos ${PASSWORD_MIN_LENGTH} caracteres.`;
+  if (value.length > PASSWORD_MAX_LENGTH) return `A senha pode ter no máximo ${PASSWORD_MAX_LENGTH} caracteres.`;
+  return null;
+}
+/**
+ * Um administrador não altera a própria conta por aqui: assim sempre resta ao menos um
+ * administrador ativo. A própria senha é trocada informando a senha atual.
+ */
+export function userChangeProblem(actorId: string, targetId: string, change: UserUpdateInput): string | null {
+  if (change.role === undefined && change.active === undefined && change.password === undefined) return "Nenhuma alteração informada.";
+  if (change.role !== undefined && !ROLES.includes(change.role)) return "Perfil de acesso inválido.";
+  if (change.password !== undefined) {
+    const p = passwordProblem(change.password);
+    if (p) return p;
+  }
+  if (actorId !== targetId) return null;
+  if (change.password !== undefined) return "Para trocar a própria senha use “Alterar minha senha”.";
+  return "Você não pode mudar o próprio perfil nem desativar a própria conta.";
+}
+
 // ---- Dashboard / PON ----
 export interface InventoryCounts {
   authorized: number;

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AlarmesRouteImport } from './routes/alarmes'
 import { Route as ConfiguracaoRouteImport } from './routes/configuracao'
+import { Route as UsuariosRouteImport } from './routes/usuarios'
 import { Route as VlansRouteImport } from './routes/vlans'
 import { Route as OnusIndexRouteImport } from './routes/onus.index'
 import { Route as OnusOnuIdRouteImport } from './routes/onus.$onuId'
@@ -31,6 +32,11 @@ const AlarmesRoute = AlarmesRouteImport.update({
 const ConfiguracaoRoute = ConfiguracaoRouteImport.update({
   id: '/configuracao',
   path: '/configuracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UsuariosRoute = UsuariosRouteImport.update({
+  id: '/usuarios',
+  path: '/usuarios',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VlansRoute = VlansRouteImport.update({
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/alarmes': typeof AlarmesRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/usuarios': typeof UsuariosRoute
   '/vlans': typeof VlansRoute
   '/onus/$onuId': typeof OnusOnuIdRoute
   '/operacoes/$opId': typeof OperacoesOpIdRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/alarmes': typeof AlarmesRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/usuarios': typeof UsuariosRoute
   '/vlans': typeof VlansRoute
   '/onus/$onuId': typeof OnusOnuIdRoute
   '/operacoes/$opId': typeof OperacoesOpIdRoute
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/alarmes': typeof AlarmesRoute
   '/configuracao': typeof ConfiguracaoRoute
+  '/usuarios': typeof UsuariosRoute
   '/vlans': typeof VlansRoute
   '/onus/$onuId': typeof OnusOnuIdRoute
   '/operacoes/$opId': typeof OperacoesOpIdRoute
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alarmes'
     | '/configuracao'
+    | '/usuarios'
     | '/vlans'
     | '/onus/$onuId'
     | '/operacoes/$opId'
@@ -106,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alarmes'
     | '/configuracao'
+    | '/usuarios'
     | '/vlans'
     | '/onus/$onuId'
     | '/operacoes/$opId'
@@ -116,6 +127,7 @@ export interface FileRouteTypes {
     | '/'
     | '/alarmes'
     | '/configuracao'
+    | '/usuarios'
     | '/vlans'
     | '/onus/$onuId'
     | '/operacoes/$opId'
@@ -127,6 +139,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AlarmesRoute: typeof AlarmesRoute
   ConfiguracaoRoute: typeof ConfiguracaoRoute
+  UsuariosRoute: typeof UsuariosRoute
   VlansRoute: typeof VlansRoute
   OnusOnuIdRoute: typeof OnusOnuIdRoute
   OperacoesOpIdRoute: typeof OperacoesOpIdRoute
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/configuracao'
       fullPath: '/configuracao'
       preLoaderRoute: typeof ConfiguracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/usuarios': {
+      id: '/usuarios'
+      path: '/usuarios'
+      fullPath: '/usuarios'
+      preLoaderRoute: typeof UsuariosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vlans': {
@@ -199,6 +219,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AlarmesRoute: AlarmesRoute,
   ConfiguracaoRoute: ConfiguracaoRoute,
+  UsuariosRoute: UsuariosRoute,
   VlansRoute: VlansRoute,
   OnusOnuIdRoute: OnusOnuIdRoute,
   OperacoesOpIdRoute: OperacoesOpIdRoute,

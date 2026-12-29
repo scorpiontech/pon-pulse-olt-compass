@@ -298,4 +298,82 @@ describe.skipIf(!TEST_DB)("API local", () => {
       expect(s).toMatchObject({ mode: "real", writeMode: "read_only" });
     });
   });
+  describe("usuários do painel", () => {
+    const patch = (id: string, s: { cookie: string; csrf: string }, payload: object) =>
+      app.inject({ method: "PATCH", url: `/api/v1/users/${id}`, headers: { cookie: s.cookie, "x-csrf-token": s.csrf, origin: ORIGIN }, payload });
+    const tryLogin = (username: string, password: string) => app.inject({ method: "POST", url: "/api/v1/session", headers: { origin: ORIGIN }, payload: { username, password } });
+
+    it("só o administrador lista, cria e altera usuários; a negativa é auditada", async () => {
+      for (const user of ["leitor", "operador"]) {
+        const s = await signIn(user);
+        expect((await get("/api/v1/users", s.cookie)).statusCode, user).toBe(403);
+        expect((await post("/api/v1/users", s, { username: "intruso", role: "admin", password: "senha-bem-comprida-1" })).statusCode, user).toBe(403);
+        expect((await patch("usr_1", s, { role: "admin" })).statusCode, user).toBe(403);
+      }
+      expect((await app.inject({ method: "GET", url: "/api/v1/users" })).statusCode).toBe(401);
+      expect((await t.db.query("select count(*)::int as n from users where username = 'intruso'")).rows[0].n).toBe(0);
+      expect((await t.db.query("select count(*)::int as n from audit_log where action like '%usuários' and outcome = 'denied'")).rows[0].n).toBe(6);
+    });
+
+    it("cria usuário que consegue entrar; resposta e auditoria não trazem a senha; nome repetido dá 409", async () => {
+      const boss = await signIn("chefe");
+      const res = await post("/api/v1/users", boss, { username: " Tecnico.Campo ", role: "operator", password: "senha-de-campo-123" });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ username: "tecnico.campo", role: "operator", active: true, lastSeenAt: null });
+      expect(res.body).not.toContain("senha-de-campo");
+      expect((await tryLogin("tecnico.campo", "senha-de-campo-123")).json().user.role).toBe("operator");
+      expect((await post("/api/v1/users", boss, { username: "tecnico.campo", role: "viewer", password: "senha-de-campo-123" })).json().error.code).toBe("user_exists");
+      for (const body of [{ username: "ab", role: "viewer", password: "senha-de-campo-123" }, { username: "curta.senha", role: "viewer", password: "12345678901" }, { username: "papel.ruim", role: "root", password: "senha-de-campo-123" }])
+        expect((await post("/api/v1/users", boss, body)).statusCode, body.username).toBe(400);
+      const list = (await get("/api/v1/users", boss.cookie)).json().items as { username: string; lastSeenAt: string | null }[];
+      expect(list.find((u) => u.username === "tecnico.campo")?.lastSeenAt).not.toBeNull();
+      expect(JSON.stringify(list)).not.toMatch(/argon2|password/i);
+      const audit = await t.db.query("select detail::text as d from audit_log where action like 'user.%'");
+      expect(audit.rows.map((r) => r.d).join()).not.toContain("senha-de-campo");
+    });
+
+    it("mudar o perfil vale na hora; desativar e redefinir a senha derrubam as sessões abertas", async () => {
+      const boss = await signIn("chefe");
+      const made = await post("/api/v1/users", boss, { username: "muda.perfil", role: "viewer", password: "senha-original-123" });
+      const id = made.json().id as string;
+      const s = { cookie: String((await tryLogin("muda.perfil", "senha-original-123")).headers["set-cookie"]).split(";")[0] as string };
+      expect((await patch(id, boss, { role: "operator" })).json().role).toBe("operator");
+      expect((await get("/api/v1/session", s.cookie)).json().user.role).toBe("operator");
+
+      expect((await patch(id, boss, { password: "senha-redefinida-456" })).statusCode).toBe(200);
+      expect((await get("/api/v1/session", s.cookie)).statusCode).toBe(401);
+      expect((await tryLogin("muda.perfil", "senha-original-123")).statusCode).toBe(401);
+      const again = String((await tryLogin("muda.perfil", "senha-redefinida-456")).headers["set-cookie"]).split(";")[0] as string;
+
+      expect((await patch(id, boss, { active: false })).json().active).toBe(false);
+      expect((await get("/api/v1/session", again)).statusCode).toBe(401);
+      expect((await tryLogin("muda.perfil", "senha-redefinida-456")).statusCode).toBe(401);
+      expect((await patch(id, boss, { active: true })).json().active).toBe(true);
+      expect((await tryLogin("muda.perfil", "senha-redefinida-456")).statusCode).toBe(200);
+      expect((await patch("usr_999999", boss, { active: false })).statusCode).toBe(404);
+      expect((await patch(id, boss, {})).statusCode).toBe(400);
+    });
+
+    it("administrador não rebaixa nem desativa a própria conta", async () => {
+      const boss = await signIn("chefe");
+      const me = (await get("/api/v1/session", boss.cookie)).json().user.id as string;
+      for (const body of [{ role: "viewer" }, { active: false }, { password: "outra-senha-forte-1" }]) expect((await patch(me, boss, body)).statusCode, JSON.stringify(body)).toBe(400);
+      expect((await t.db.query("select role, disabled_at from users where username = 'chefe'")).rows[0]).toMatchObject({ role: "admin", disabled_at: null });
+    });
+
+    it("troca da própria senha exige a senha atual e mantém só a sessão que trocou", async () => {
+      await createUser(t.db, "troca.senha", "viewer");
+      const a = await signIn("troca.senha");
+      const b = await signIn("troca.senha");
+      const wrong = await post("/api/v1/session/password", a, { currentPassword: "nao-e-a-senha", newPassword: "minha-nova-senha-1" });
+      expect(wrong.statusCode).toBe(400);
+      expect(wrong.json().error.code).toBe("wrong_password");
+      expect((await post("/api/v1/session/password", a, { currentPassword: PASSWORD, newPassword: "curta" })).statusCode).toBe(400);
+      expect((await post("/api/v1/session/password", a, { currentPassword: PASSWORD, newPassword: "minha-nova-senha-1" })).statusCode).toBe(204);
+      expect((await get("/api/v1/session", a.cookie)).statusCode).toBe(200);
+      expect((await get("/api/v1/session", b.cookie)).statusCode).toBe(401);
+      expect((await tryLogin("troca.senha", PASSWORD)).statusCode).toBe(401);
+      expect((await tryLogin("troca.senha", "minha-nova-senha-1")).statusCode).toBe(200);
+    });
+  });
 });

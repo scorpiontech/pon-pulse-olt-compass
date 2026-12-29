@@ -92,9 +92,9 @@ function AlarmsPage() {
         description="Reconhecer registra o operador no painel e não limpa o alarme na OLT. Cada tipo só aparece quando a fonte fornece a evidência correspondente."
       />
       <Panel>
-        <div className="flex flex-wrap items-center gap-2 border-b p-3">
+        <div className="grid gap-2 border-b p-3 sm:flex sm:flex-wrap sm:items-center">
           <Select value={search.estado ?? "ativos"} onValueChange={(v) => (v === "ativos" ? drop("estado") : set({ estado: v as "normalizados" | "todos" }))}>
-            <SelectTrigger className="h-9 w-44" aria-label="Estado">
+            <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Estado">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -104,7 +104,7 @@ function AlarmsPage() {
             </SelectContent>
           </Select>
           <Select value={search.severidade ?? ALL} onValueChange={(v) => (v === ALL ? drop("severidade") : set({ severidade: v as AlarmSeverity }))}>
-            <SelectTrigger className="h-9 w-48" aria-label="Severidade">
+            <SelectTrigger className="h-9 w-full sm:w-48" aria-label="Severidade">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -116,7 +116,7 @@ function AlarmsPage() {
             </SelectContent>
           </Select>
           <Select value={search.escopo ?? ALL} onValueChange={(v) => (v === ALL ? drop("escopo") : set({ escopo: v as AlarmScope }))}>
-            <SelectTrigger className="h-9 w-44" aria-label="Escopo">
+            <SelectTrigger className="h-9 w-full sm:w-44" aria-label="Escopo">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -134,6 +134,44 @@ function AlarmsPage() {
               {page.total === 0 ? (
                 <Empty>Nenhum alarme para os filtros selecionados.</Empty>
               ) : (
+                <>
+                <ul className="divide-y md:hidden">
+                  {page.items.map((a) => (
+                    <li key={a.id} className="space-y-2 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <SeverityPill severity={a.severity} />
+                        {a.clearedAt ? <span className="font-mono text-xs text-muted-foreground">Normalizado {fmtDateTime(a.clearedAt)}</span> : <Pill tone="danger">Ativo</Pill>}
+                      </div>
+                      <p className="text-sm font-medium">{a.typeLabel}</p>
+                      <p className="break-words text-xs text-muted-foreground">{a.evidence}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {SCOPE[a.scope]}{" "}
+                        {a.scope === "onu" && a.entityId ? (
+                          <Link to="/onus/$onuId" params={{ onuId: a.entityId }} className="font-mono text-primary hover:underline">
+                            {a.scopeLabel}
+                          </Link>
+                        ) : (
+                          <span className="font-mono text-foreground">{a.scopeLabel}</span>
+                        )}{" "}
+                        · {a.source}
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">
+                        Aberto {fmtDateTime(a.openedAt)}
+                        {a.occurrences > 1 ? ` · ${a.occurrences}× (última ${fmtDateTime(a.lastOccurrenceAt)})` : ""}
+                      </p>
+                      {a.acknowledgedAt ? (
+                        <p className="text-xs text-muted-foreground">
+                          Reconhecido por <span className="text-foreground">{a.acknowledgedBy}</span> em <span className="font-mono">{fmtDateTime(a.acknowledgedAt)}</span>
+                        </p>
+                      ) : (
+                        <Button size="sm" variant="outline" className="h-9 w-full" disabled={!canAck || ack.isPending} onClick={() => ack.mutate(a.id)}>
+                          Reconhecer
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -192,6 +230,8 @@ function AlarmsPage() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
+                </>
               )}
               <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => set({ page: p })} />
             </>

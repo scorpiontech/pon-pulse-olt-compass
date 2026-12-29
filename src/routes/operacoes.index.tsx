@@ -98,7 +98,7 @@ function OperationsPage() {
               <h2 className="text-sm font-semibold">Provisionar ONU</h2>
               <p className="mt-1 text-sm text-muted-foreground">Autoriza uma ONU descoberta e aplica um perfil homologado.</p>
               <div className="mt-3 flex flex-wrap items-center gap-3">
-                <Button size="sm" disabled={!role || role === "viewer"} onClick={() => start("provisionar")}>
+                <Button size="sm" className="h-9" disabled={!role || role === "viewer"} onClick={() => start("provisionar")}>
                   Iniciar provisionamento
                 </Button>
                 {role === "viewer" ? <span className="text-xs text-muted-foreground">Indisponível: visualizador não provisiona.</span> : null}
@@ -119,7 +119,7 @@ function OperationsPage() {
 
         <Panel title="Histórico">
           <div className="flex flex-wrap items-center gap-2 border-b p-3">
-            <div className="relative min-w-52 flex-1 sm:max-w-sm">
+            <div className="relative min-w-0 basis-full sm:min-w-52 sm:flex-1 sm:basis-auto sm:max-w-sm">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
               <Input
                 className="h-9 pl-8"
@@ -143,7 +143,7 @@ function OperationsPage() {
                 })
               }
             >
-              <SelectTrigger className="h-9 w-48" aria-label="Resultado">
+              <SelectTrigger className="h-9 w-full sm:w-48" aria-label="Resultado">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -162,6 +162,32 @@ function OperationsPage() {
                 {page.total === 0 ? (
                   <Empty>Nenhuma operação encontrada.</Empty>
                 ) : (
+                  <>
+                  <ul className="divide-y md:hidden">
+                    {page.items.map((o) => (
+                      <li key={o.id}>
+                        <Link to="/operacoes/$opId" params={{ opId: o.id }} className="block space-y-2 p-4 active:bg-muted/50" aria-label={`Operação ${o.id}: ver etapas`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-medium">
+                              {o.kind === "provision" ? "Provisionar" : "Desprovisionar"} <span className="font-mono text-primary">{o.id}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <OpStatusPill status={o.status} />
+                              {o.simulated ? <Pill tone="muted">Simulada</Pill> : null}
+                            </span>
+                          </div>
+                          <p className="break-all font-mono text-xs">
+                            {o.target.serial} · {o.target.ponLabel}:{o.target.onuId}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{o.profile ? `${o.profile.name} v${o.profile.version}` : "Sem perfil"}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {o.requestedBy.name} · <span className="font-mono">{fmtDateTime(o.createdAt)}</span>
+                          </p>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden md:block">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -201,6 +227,8 @@ function OperationsPage() {
                       ))}
                     </TableBody>
                   </Table>
+                  </div>
+                  </>
                 )}
                 <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(p) => history((n) => { if (p > 1) n.page = p; })} />
               </>
