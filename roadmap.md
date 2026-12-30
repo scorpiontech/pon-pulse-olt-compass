@@ -19,7 +19,7 @@
 - [ ] Sequência para ONT Wi-Fi 5 ou de banda única (hoje só o padrão Wi-Fi 6 de duas bandas).
 - [ ] Entender por que a OLT às vezes devolve só o título da whitelist (voltou a acontecer em 2026-12-20, com a ONU 1 fora da autorização).
 - [ ] Receber o arquivo bruto `show onu optical-info` e captura de uma ONU com `Phy-Pwd` preenchida.
-- [ ] Homologar SNMP (uplinks) e, por fim, cada escrita conforme `docs/homologacao-escrita.md`.
+- [x] Homologar SNMP (uplinks): validado em 2026-12-30 (`Uplink 1` = `SFP+ 19/1`, único uplink em uso).
 
 ## Identificação do cliente
 
@@ -35,7 +35,7 @@
 ## Enlace "dn" na autorização (0.4.6)
 - [x] Aceitar `OST = dn` (forma real do RP1300-IB) como Offline; valor desconhecido continua sendo falha de leitura.
 - [x] Fixture real de 2026-12-21 e teste do interpretador.
-- [ ] Conferir na VM: ONU de bancada desligada aparece Offline sem aviso; religada volta a Online.
+- [x] Conferido na VM em 2026-12-30: ONU de bancada (`ITBSF1A6F900`) aparece Offline ao desligar fibra/energia e volta a Online ao religar.
 
 ## Prévia em painel aberto por HTTP (0.4.7)
 - [x] Gerar a chave de idempotência sem `crypto.randomUUID` (indisponível fora de HTTPS), para a prévia abrir a confirmação.
@@ -116,7 +116,8 @@
 - [x] Administrador não rebaixa nem desativa a própria conta; senha redefinida ou conta desativada encerra as sessões.
 - [x] Painel adaptado a celular e tablet: menu lateral recolhível, listas em cartões (ONUs, descobertas, alarmes, operações), filtros e formulários em coluna.
 - [x] Testes do painel e da API/worker com PostgreSQL, conferência no navegador em 375, 608, 820 e 1280 px, pacote 0.9.0 e roteiro da VM.
-- [ ] Aplicar a 0.9.0 na VM e criar uma conta para cada técnico (depende da VM do usuário).
+- [x] Aplicado na VM em 2026-12-30 (incluído no pacote 0.10.0).
+- [ ] Criar uma conta individual para cada técnico na VM.
 
 ## Alarmes de ONU: LOS e queda de energia
 
@@ -125,4 +126,10 @@
 - [x] Confirmado na bancada com relógio acertado em 2026-12-30 (captura `2026-12-30e`): fibra desconectada = `Onu loss` (3/3) e fonte desligada = `Onu inactive` (2/2).
 - [x] Abrir e normalizar o alarme da ONU a partir do motivo lido quando ela cai e volta, atrás da chave `CAP_ONU_EVENTS` no coletor.
 - [x] Não gravar em `alarm_raw_events` as linhas `[M12]` de comandos da CLI que a OLT manda pelo syslog, e mascarar segredos nas demais.
-- [ ] Aplicar a 0.10.0 na VM, ligar `CAP_ONU_EVENTS=true` e validar abertura e normalização de LOS e ONU inativa na bancada.
+- [x] Aplicado e validado na VM em 2026-12-30: `CAP_ONU_EVENTS=true` ativo; abertura e normalização de Perda de sinal (LOS) e ONU inativa confirmadas na bancada (`ITBSF1A6F900`, `1/1/1:2`).
+
+## SNMP (uplinks e saúde) e NTP na OLT
+
+- [x] SNMP validado na VM em 2026-12-30 (`SNMP_VERSION=2c`, `CAP_UPLINK=true`, `CAP_AGENT_UPTIME=true`, `CAP_CPU=true`): `Uplink 1` (`SFP+ 19/1`, 10 Gbps, `up`), tráfego 64 bits sem descontinuidades e saúde da OLT (`Controladora slot 9`, uptime) sem erros; único uplink em uso.
+- [x] NTP configurado na OLT em 2026-12-30: fuso de Belém/PA (`GMT-3`, `time ntp hour GMT-3 min 0`) e servidor NTP.br (`ntp mode unicast peeraddr 200.160.7.186`), relógio em `2026-12-30 14:06:05`.
+- [ ] Salvar a configuração na OLT (se ainda não salvou) e, como melhoria futura, separar a comunidade SNMP de leitura da de escrita ou migrar para SNMPv3 (`authPriv`).
