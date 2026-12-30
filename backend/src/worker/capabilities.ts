@@ -3,6 +3,7 @@ import { WIFI_RADIO_LABEL, WIFI_RADIOS, type Capability, type ServiceType, type 
 import type { Db } from "../db.js";
 import { ROUTER_WRITE_KEYS, serviceConfigured } from "../driver/templates.js";
 import { serviceCapabilityId } from "../operations/plan.js";
+import { ONU_OFFLINE_RULES, ONU_STATE_EVENT_SOURCE } from "./alarms.js";
 
 const PENDING = "Aguardando MIB aplicável ou captura real na RP1300-IB que comprove a fonte.";
 const OFF = (flag: string) => `Desligada na configuração do servidor (${flag}). Ligue somente depois de conferir a resposta real do equipamento.`;
@@ -33,7 +34,13 @@ export function capabilitiesFor(cfg: WorkerConfig): Capability[] {
     read("discoveries", "Descobertas pendentes", cfg.CAP_DISCOVERY, "Telnet: leitura de ONUs não autorizadas", "CAP_DISCOVERY"),
     never("sys_uptime", "Uptime do sistema", "Só o tempo do agente SNMP (sysUpTime.0) tem fonte; o uptime do sistema aguarda fonte validada."),
     never("active_alarms", "Tabela de alarmes ativos"),
-    never("alarm_events", "Eventos de alarme das ONUs (LOS, dying gasp)", "As mensagens de syslog/trap do firmware ainda não foram capturadas; sem evidência, esses tipos não são exibidos."),
+    read(
+      "alarm_events",
+      `Eventos de queda das ONUs (${ONU_OFFLINE_RULES.map((r) => r.typeLabel).join("; ")})`,
+      cfg.CAP_ONU_EVENTS && ONU_OFFLINE_RULES.length > 0,
+      ONU_STATE_EVENT_SOURCE,
+      "CAP_ONU_EVENTS",
+    ),
     write("provision", "Provisionar ONU", cfg.CAP_PROVISION, "CAP_PROVISION"),
     service("bridge", "Serviço: ONU bridge (VLAN na porta LAN)", "OLT_WRITE_SERVICE"),
     service("veip", "Serviço: ONT de outro fabricante (VLAN na VEIP)", "OLT_WRITE_SERVICE_VEIP"),

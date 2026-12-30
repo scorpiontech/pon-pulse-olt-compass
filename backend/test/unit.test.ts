@@ -5,6 +5,7 @@ import { bucketRates } from "../src/api/app.js";
 import { loadApiConfig, loadWorkerConfig, parseUplinks } from "../src/config.js";
 import { decodeValue } from "../src/driver/snmp.js";
 import { anonymize } from "../src/tools/anonymize.js";
+import { buildOnuOfflineAlarm, classifyOnuOfflineReason, sanitizeSyslogPayload } from "../src/worker/alarms.js";
 import { capabilitiesFor } from "../src/worker/capabilities.js";
 import { OltQueue } from "../src/worker/queue.js";
 import { checkWriteSettings, renderCommands, serviceTemplates } from "../src/driver/templates.js";
@@ -96,6 +97,15 @@ describe("configuração", () => {
     const cfg = loadWorkerConfig({ ...base, CAP_ONU_STATE: "true", CAP_INVENTORY: "true", OLT_TELNET_USER: "u", OLT_TELNET_PASSWORD: "p" });
     expect(capabilitiesFor(cfg).find((c) => c.id === "onu_state")).toMatchObject({ state: "verified", source: "Telnet: show authorization", reason: null });
   });
+  it("eventos de queda começam desligados, exigem CAP_ONU_STATE e publicam cobertura das regras validadas", () => {
+    expect(loadWorkerConfig(base).CAP_ONU_EVENTS).toBe(false);
+    expect(() => loadWorkerConfig({ ...base, CAP_ONU_EVENTS: "true", CAP_INVENTORY: "true", OLT_TELNET_USER: "u", OLT_TELNET_PASSWORD: "p" })).toThrow("CAP_ONU_EVENTS exige CAP_ONU_STATE");
+    const cfg = loadWorkerConfig({ ...base, CAP_ONU_EVENTS: "true", CAP_ONU_STATE: "true", CAP_INVENTORY: "true", OLT_TELNET_USER: "u", OLT_TELNET_PASSWORD: "p" });
+    const cap = capabilitiesFor(cfg).find((c) => c.id === "alarm_events");
+    expect(cap).toMatchObject({ state: "verified", source: "Telnet: show onu state", reason: null });
+    expect(cap?.label).toContain("Perda de sinal (LOS)");
+    expect(cap?.label).toContain("ONU inativa");
+  });
   it("interpreta o mapeamento de uplinks", () => {
     expect(parseUplinks("XGE 1=xge0/1|Uplink 10G porta 1; GE 1=ge0/1")).toEqual([
       { name: "XGE 1", ifMatch: "xge0/1", physicalPort: "Uplink 10G porta 1" },
@@ -134,5 +144,34 @@ describe("sequência PPPoE sem Wi-Fi", () => {
     const cmds = renderCommands(serviceTemplates(configured, "router", "manual").write, { frame: 1, slot: 1, pon: 1, onu: 3, vlan: 3001, pppoe_user: "teste@gtech", pppoe_password: "Teste123" });
     expect(cmds).toEqual(["onu wan-cfg 3 vlan 3001 user teste@gtech pass Teste123"]);
     expect(cmds.some((c) => c.includes("wifi"))).toBe(false);
+  });
+});
+
+describe("alarmes de queda da ONU e filtro do syslog", () => {
+  it("classifica Onu loss, Onu inactive e preserva motivo desconhecido com evidência original", () => {
+    expect(classifyOnuOfflineReason("Onu loss")).toEqual({ type: "LOS", typeLabel: "Perda de sinal (LOS)", severity: "major" });
+    expect(classifyOnuOfflineReason("Onu inactive")).toEqual({ type: "ONU_INACTIVE", typeLabel: "ONU inativa (possível queda de energia)", severity: "major" });
+    expect(classifyOnuOfflineReason("Onu deregister")).toEqual({ type: "ONU_OFFLINE", typeLabel: "Queda da ONU (Onu deregister)", severity: "major" });
+
+    const signal = buildOnuOfflineAlarm(1, 42, "1/1/1", 2, "ITBSF1A6F900", { no: 1, reason: "Onu inactive", lastOffTime: "2026-12-30 09:44:45", lastOnTime: "2026-12-30 09:25:46" });
+    expect(signal).toMatchObject({
+      dedupKey: "onu_state:onu:42:offline",
+      entityId: "onu_42",
+      type: "ONU_INACTIVE",
+      scopeLabel: "ONU 1/1/1:2 · ITBSF1A6F900",
+      source: "Telnet: show onu state",
+    });
+    expect(signal.evidence).toContain('"Onu inactive"');
+    expect(signal.evidence).toContain("2026-12-30 09:44:45");
+  });
+
+  it("ignora linhas [M12] de auditoria da CLI e mascara segredos nas demais linhas de syslog", () => {
+    expect(sanitizeSyslogPayload("<14>Dec 30 09:40:00 OLT [M12][PL]172.17.17.14|gepon|onu wifi connection 2 wpakey MinhaSenha123")).toBeNull();
+    const kept = sanitizeSyslogPayload("<14>Dec 30 09:40:00 OLT onu wan-cfg 2 proxy disable cliente@gtech Segredo99 wpakey ChaveWifi");
+    expect(kept).not.toBeNull();
+    expect(kept).not.toContain("Segredo99");
+    expect(kept).not.toContain("ChaveWifi");
+    expect(kept).toContain("cliente@gtech ***");
+    expect(kept).toContain("wpakey ***");
   });
 });

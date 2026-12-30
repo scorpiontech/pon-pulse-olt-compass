@@ -147,7 +147,7 @@ export const serviceConfigured = (c: WriteSettingsInput, type: ServiceType, radi
  * a chave do Wi-Fi vem em claro em "show onu running-config" e a senha PPPoE vem só embaralhada.
  */
 export function redactSecrets(text: string): string {
-  return text.replace(/(\bwpakey\s+|\bkey:|pppoe\s+pwd\s*:\s*)\S+/gi, "$1***");
+  return text.replace(/(\bwpakey\s+|\bkey:|pppoe\s+pwd\s*:\s*|proxy\s+(?:enable|disable)\s+\S+\s+)\S+/gi, "$1***");
 }
 
 const SAMPLE: TemplateVars = { frame: 1, slot: 1, pon: 1, onu: 1, serial: "SYNT00000001", model: "MODELO", vlan: 100, lan: 1, vlan_mode: "tag", line_profile: "perfil", pppoe_user: "cliente", pppoe_password: "senha-exemplo", wifi_ssid: "rede", wifi_ssid_5g: "rede_5G", wifi_password: "senha-exemplo" };

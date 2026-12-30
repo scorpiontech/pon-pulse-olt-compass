@@ -332,4 +332,60 @@ describe.skipIf(!TEST_DB)("inventário com estado de autorização", () => {
     expect(calls).toEqual(["show authorization 1/1/1"]);
     await expect(d.authorization(2)).rejects.toThrow("outra PON");
   });
+
+  it("CAP_ONU_EVENTS abre LOS e ONU inativa com evidência real, não repete consulta e normaliza ao voltar online", async () => {
+    const stateCalls: string[] = [];
+    let stateReply: { no: number; reason: string | null; lastOffTime: string | null; lastOnTime: string | null }[] = [
+      { no: 1, reason: "Onu loss", lastOffTime: "2026-12-30 09:46:55", lastOnTime: "2026-12-30 09:46:24" },
+    ];
+    let stateError: Error | null = null;
+    const evDriver = {
+      ...driver,
+      onuState: async (pon: number, onuId: number) => {
+        stateCalls.push(`${pon}:${onuId}`);
+        if (stateError) throw stateError;
+        return stateReply;
+      },
+    };
+    const run = () => collectInventory(t.db, t.oltId, evDriver, "Estado ainda não coletado.", false, true, true);
+
+    // Online: não chama show onu state nem abre alarme.
+    await run();
+    expect(stateCalls).toEqual([]);
+    expect((await t.db.query("select * from alarms")).rows).toEqual([]);
+
+    // Cai por fibra (Onu loss), mas na primeira tentativa show onu state falha: inventário segue OK e tenta de novo no próximo ciclo.
+    states = states.map((a) => ({ ...a, link: "down" as const }));
+    stateError = new ParseError("resposta cortada");
+    expect((await run()).failed).toEqual([]);
+    expect((await row()).status).toBe("offline");
+    expect((await t.db.query("select * from alarms")).rows).toEqual([]);
+
+    // Próximo ciclo: show onu state responde Onu loss -> abre LOS.
+    stateError = null;
+    await run();
+    expect(stateCalls).toEqual(["1:1", "1:1"]);
+    let alarms = (await t.db.query("select type, type_label, evidence, entity_id, cleared_at from alarms order by id")).rows;
+    expect(alarms).toHaveLength(1);
+    expect(alarms[0]).toMatchObject({ type: "LOS", type_label: "Perda de sinal (LOS)", cleared_at: null });
+    expect(alarms[0].evidence).toContain("Onu loss");
+
+    // Continua offline com alarme aberto: não refaz Telnet de show onu state.
+    await run();
+    expect(stateCalls).toEqual(["1:1", "1:1"]);
+
+    // Volta online: normaliza o alarme usando a mesma chave.
+    states = states.map((a) => ({ ...a, link: "up" as const }));
+    await run();
+    alarms = (await t.db.query("select type, cleared_at from alarms order by id")).rows;
+    expect(alarms[0].cleared_at).not.toBeNull();
+
+    // Cai por energia (Onu inactive): abre novo alarme ONU_INACTIVE.
+    states = states.map((a) => ({ ...a, link: "down" as const }));
+    stateReply = [{ no: 1, reason: "Onu inactive", lastOffTime: "2026-12-30 09:44:45", lastOnTime: "2026-12-30 09:25:46" }];
+    await run();
+    alarms = (await t.db.query("select type, type_label, cleared_at from alarms order by id")).rows;
+    expect(alarms).toHaveLength(2);
+    expect(alarms[1]).toMatchObject({ type: "ONU_INACTIVE", type_label: "ONU inativa (possível queda de energia)", cleared_at: null });
+  });
 });

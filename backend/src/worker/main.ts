@@ -5,7 +5,7 @@ import { An6001Driver } from "../driver/an6001.js";
 import { createSnmpClient } from "../driver/snmp.js";
 import { assertSafeCommand, TelnetSession } from "../driver/telnet.js";
 import { ensureOlt } from "../olt.js";
-import { applySyslog } from "./alarms.js";
+import { applySyslog, sanitizeSyslogPayload } from "./alarms.js";
 import { capabilitiesFor, publishCapabilities } from "./capabilities.js";
 import { collectDiscoveries, collectHealth, collectInventory, collectOnuOptics, opticsSweepTargets, runMaintenance, SOURCES, UplinkCollector } from "./collectors.js";
 import { nextOperation, runOperation, type OperationDeps } from "./operations.js";
@@ -70,7 +70,7 @@ async function inventory() {
         await db.query("update olts set firmware_reported = $2, hardware_revision = $3, cards = $4, identified_at = now() where id = $1", [oltId, version.firmware, version.hardwareRevision, JSON.stringify(cards)]);
         identifiedAt = Date.now();
       }
-      const r = await collectInventory(db, oltId, driver, stateReason, cfg.CAP_DISCOVERY, cfg.CAP_ONU_STATE);
+      const r = await collectInventory(db, oltId, driver, stateReason, cfg.CAP_DISCOVERY, cfg.CAP_ONU_STATE, cfg.CAP_ONU_EVENTS);
       if (r.failed.length) throw new Error(`${r.failed.length} PON(s) sem resposta válida: ${r.failed.map((f) => `PON ${f.pon} (${f.error})`).join("; ")}`);
     }),
   );
@@ -181,7 +181,8 @@ if (cfg.CAP_SYSLOG) {
   syslog = dgram.createSocket("udp4");
   syslog.on("message", (msg, remote) => {
     if (!allowed.has(remote.address)) return;
-    const payload = msg.toString("utf8").replace(/[^\x20-\x7e\u00a0-\uffff]/g, " ").slice(0, 2000);
+    const payload = sanitizeSyslogPayload(msg.toString("utf8"));
+    if (payload === null) return;
     void db
       .query("insert into alarm_raw_events (source, remote, payload) values ('syslog', $1, $2)", [remote.address, payload])
       .then(() => applySyslog(db, oltId, payload))

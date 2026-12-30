@@ -40,9 +40,10 @@ usuário e senhas. O operador usou um nome de rede em cada banda; o painel envia
 de 2026-12-22 (IPv6 desligado, 5 GHz recusado) deixou de ser aprovada pelo texto esperado, que
 agora exige o IPv6 ligado.
 
-As quatro `show-onu-state.1-1-2.2026-12-30` (a–d) foram transcritas do terminal do operador, na
+As cinco `show-onu-state.1-1-2.2026-12-30` (a–e) foram transcritas do terminal do operador, na
 bancada com a 5506-01-A1: (a) depois da primeira retirada da fibra, (b) com a fibra fora de novo,
-(c) fora depois do teste da fonte e (d) de volta online. A fibra retirada aparece como
-`Onu loss`. O `Onu inactive` veio depois do teste de desligar a fonte, uma única vez: ainda não
-está comprovado que seja o motivo de toda queda de energia, nem que a OLT use outro texto para
-dying gasp. O relógio da OLT estava em 2012.
+(c) fora depois do teste da fonte, (d) de volta online e (e) já com o relógio da OLT acertado em
+2026-12-30, repetindo desligamento da fonte (`Onu inactive`) e retirada da fibra (`Onu loss`).
+O padrão se manteve nas cinco capturas: fibra retirada = `Onu loss` (3/3) e fonte desligada =
+`Onu inactive` (2/2; o painel exibe como "ONU inativa (possível queda de energia)" junto com o
+texto original da OLT).

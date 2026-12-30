@@ -122,6 +122,7 @@
 
 - [x] Syslog da OLT chegando na VM (`172.17.17.14:5514`); só traz comandos da CLI, nenhum alarme de ONU.
 - [x] Fonte do motivo da queda encontrada: `show onu state <frame>/<slot>/<pon> <onu>`; leitor e capturas reais de 2026-12-30 nos testes.
-- [ ] Confirmar na bancada qual motivo a OLT grava ao desligar a fonte (visto `Onu inactive` uma vez) — aguarda repetição do teste.
-- [ ] Abrir e normalizar o alarme da ONU a partir do motivo lido quando ela cai e volta, atrás de uma chave própria no coletor.
-- [ ] Não gravar em `alarm_raw_events` as linhas de comandos da CLI que a OLT manda pelo syslog (podem trazer senhas de PPPoE/Wi-Fi).
+- [x] Confirmado na bancada com relógio acertado em 2026-12-30 (captura `2026-12-30e`): fibra desconectada = `Onu loss` (3/3) e fonte desligada = `Onu inactive` (2/2).
+- [x] Abrir e normalizar o alarme da ONU a partir do motivo lido quando ela cai e volta, atrás da chave `CAP_ONU_EVENTS` no coletor.
+- [x] Não gravar em `alarm_raw_events` as linhas `[M12]` de comandos da CLI que a OLT manda pelo syslog, e mascarar segredos nas demais.
+- [ ] Aplicar a 0.10.0 na VM, ligar `CAP_ONU_EVENTS=true` e validar abertura e normalização de LOS e ONU inativa na bancada.

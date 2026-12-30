@@ -572,4 +572,8 @@ export class An6001Driver {
       await this.cli.exec(commands.exit()).catch(() => undefined);
     }
   }
+
+  async onuState(pon: number, onuId: number): Promise<OnuStateEntry[]> {
+    return parseOnuState(await this.cli.exec(commands.onuState(this.address(pon), onuId)));
+  }
 }

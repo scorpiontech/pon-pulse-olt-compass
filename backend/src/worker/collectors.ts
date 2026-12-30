@@ -4,7 +4,7 @@ import { tx } from "../db.js";
 import type { An6001Driver } from "../driver/an6001.js";
 import { OID, type SnmpClient } from "../driver/snmp.js";
 import { PON_COUNT } from "../olt.js";
-import { clearAlarm, raiseAlarm } from "./alarms.js";
+import { buildOnuOfflineAlarm, clearAlarm, onuOfflineAlarmKey, raiseAlarm } from "./alarms.js";
 
 export const SOURCES = {
   inventory: "Telnet: show whitelist phy-id",
@@ -27,7 +27,15 @@ export interface InventoryResult {
  * Lê a whitelist de cada PON e reconcilia. Uma PON só é alterada quando a resposta dela
  * foi lida e interpretada por completo; em falha, o último inventário fica intacto.
  */
-export async function collectInventory(db: Db, oltId: number, driver: Pick<An6001Driver, "whitelist"> & Partial<Pick<An6001Driver, "discoveries" | "authorization">>, stateReason: string, withDiscoveries = false, withState = false): Promise<InventoryResult> {
+export async function collectInventory(
+  db: Db,
+  oltId: number,
+  driver: Pick<An6001Driver, "whitelist"> & Partial<Pick<An6001Driver, "discoveries" | "authorization" | "onuState">>,
+  stateReason: string,
+  withDiscoveries = false,
+  withState = false,
+  withEvents = false,
+): Promise<InventoryResult> {
   const pons = (await db.query("select id, number, label from pon_ports where olt_id = $1 order by number", [oltId])).rows;
   const result: InventoryResult = { ok: 0, failed: [] };
   for (const pon of pons) {
@@ -39,6 +47,7 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
       const states = withState && entries.length ? await driver.authorization!(pon.number) : null;
       if (states && (states.length !== entries.length || entries.some((e) => !states.some((a) => a.onuId === e.onuId && a.phyId === e.phyId))))
         throw new Error("show authorization: cadastro e autorização divergentes; estado não atualizado.");
+      const offlineTargets: { id: number; onuId: number; serial: string }[] = [];
       await tx(db, async (c) => {
         const current = (await c.query("select id, serial, pon_id, onu_number, model from onus where olt_id = $1 and removed_at is null", [oltId])).rows;
         const bySerial = new Map(current.map((o) => [o.serial as string, o]));
@@ -50,6 +59,7 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
             await c.query("update onus set removed_at = now() where id = $1", [o.id]);
             await c.query("update onu_address_history set valid_to = now() where onu_id = $1 and valid_to is null", [o.id]);
             await c.query("insert into onu_events (onu_id, kind, message, source) values ($1, 'inventory', $2, $3)", [o.id, `ONU deixou a whitelist de ${pon.label}.`, SOURCES.inventory]);
+            if (withEvents) await clearAlarm(c, oltId, onuOfflineAlarmKey(o.id));
           }
         // Trocas de endereço dentro da mesma resposta: tira os envolvidos do caminho antes.
         const moved = entries.map((e) => bySerial.get(e.phyId)).filter((o, i) => o && (o.pon_id !== pon.id || o.onu_number !== (entries[i] as (typeof entries)[number]).onuId));
@@ -81,7 +91,15 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
           for (const a of states) {
             const status = a.status === "A" ? (a.link === "up" ? "online" : "offline") : "unknown";
             const reason = a.status === "A" ? null : "ONU não está autorizada (ST diferente de A).";
-            await c.query("update onus set status = $4, status_at = now(), status_reason = $5 where olt_id = $1 and pon_id = $2 and serial = $3 and removed_at is null", [oltId, pon.id, a.phyId, status, reason]);
+            const updated = await c.query(
+              "update onus set status = $4, status_at = now(), status_reason = $5 where olt_id = $1 and pon_id = $2 and serial = $3 and removed_at is null returning id",
+              [oltId, pon.id, a.phyId, status, reason],
+            );
+            const onuDbId = updated.rows[0]?.id as number | undefined;
+            if (withEvents && onuDbId !== undefined) {
+              if (status === "online") await clearAlarm(c, oltId, onuOfflineAlarmKey(onuDbId));
+              else if (status === "offline") offlineTargets.push({ id: onuDbId, onuId: a.onuId, serial: a.phyId });
+            }
           }
         }
         if (found) {
@@ -95,6 +113,22 @@ export async function collectInventory(db: Db, oltId: number, driver: Pick<An600
         }
         await c.query("update pon_ports set inventory_at = now(), inventory_attempt_at = now(), inventory_error = null, auth_mode = 'Whitelist física (PHY-ID)' where id = $1", [pon.id]);
       });
+      // Consulta o motivo da queda fora da transação e só para ONUs offline sem alarme aberto.
+      if (withEvents && driver.onuState && offlineTargets.length > 0) {
+        const keys = offlineTargets.map((t) => onuOfflineAlarmKey(t.id));
+        const open = new Set(
+          (await db.query("select dedup_key from alarms where olt_id = $1 and cleared_at is null and dedup_key = any($2)", [oltId, keys])).rows.map((r) => r.dedup_key as string),
+        );
+        for (const t of offlineTargets) {
+          if (open.has(onuOfflineAlarmKey(t.id))) continue;
+          try {
+            const latest = (await driver.onuState(pon.number, t.onuId))[0];
+            if (latest?.reason) await raiseAlarm(db, buildOnuOfflineAlarm(oltId, t.id, pon.label, t.onuId, t.serial, latest));
+          } catch {
+            // Falha pontual em `show onu state` não invalida o inventário; tenta de novo no próximo ciclo.
+          }
+        }
+      }
       result.ok += 1;
     } catch (e) {
       const error = short(e);
