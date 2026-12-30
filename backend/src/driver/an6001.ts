@@ -35,6 +35,9 @@ export const commands = {
       .replace("{slot}", String(intIn("slot", a.slot, 0, 16)))
       .replace("{pon}", String(intIn("pon", a.pon, 1, 16)));
   },
+  /** Histórico de quedas da ONU, consultado em config, fora do contexto da PON. */
+  onuState: (a: PonAddress, onuId: number) =>
+    `show onu state ${intIn("frame", a.frame, 0, 16)}/${intIn("slot", a.slot, 0, 16)}/${intIn("pon", a.pon, 1, 16)} ${intIn("ONU-ID", onuId, 1, 128)}`,
   opticalInfo: (onuId: number) => `show onu optical-info ${intIn("ONU-ID", onuId, 1, 128)}`,
   exit: () => "exit",
 };
@@ -450,6 +453,51 @@ export function parseOpticalInfo(output: string): OpticalInfo {
   const rxOlt = values.get("OLT RECV POWER");
   if (rxOnu === undefined || rxOlt === undefined) throw new ParseError(`${what}: RECV POWER ou OLT RECV POWER ausente na resposta.`);
   return { rxOnuDbm: rxOnu, rxOltDbm: rxOlt, txOnuDbm: values.get("SEND POWER") ?? null };
+}
+
+export interface OnuStateEntry {
+  /** Posição na tabela; a 1 é a mais recente. */
+  no: number;
+  /** Texto da OLT ("Onu loss", "Onu inactive"...); null em "No data". */
+  reason: string | null;
+  /** Relógio da OLT, que pode estar errado: serve só para ordenar e comparar leituras. */
+  lastOffTime: string | null;
+  lastOnTime: string | null;
+}
+
+/** "2012-1 -19 13:49:4" → "2012-01-19 13:49:04"; a data zerada da OLT é null. */
+function oltClock(raw: string, what: string): string | null {
+  const m = /^(\d{1,4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s+(\d{1,2})\s*:\s*(\d{1,2})\s*:\s*(\d{1,2})$/.exec(raw.trim());
+  if (!m) throw new ParseError(`${what}: data fora do formato esperado.`);
+  const [y, mo, d, h, mi, sec] = m.slice(1).map(Number) as [number, number, number, number, number, number];
+  if (y === 0 && mo === 0 && d === 0 && h === 0 && mi === 0 && sec === 0) return null;
+  if (y < 1970 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) throw new ParseError(`${what}: data implausível.`);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${y}-${p(mo)}-${p(d)} ${p(h)}:${p(mi)}:${p(sec)}`;
+}
+
+/** Histórico de quedas de uma ONU ("show onu state <frame>/<slot>/<pon> <onu>"), da mais recente para a mais antiga. */
+export function parseOnuState(output: string): OnuStateEntry[] {
+  const what = "show onu state";
+  const lines = output.split("\n").map((l) => l.replace(/\r$/, "")).filter((l) => l.trim() !== "");
+  const h = lines.findIndex((l) => /^NO\.\s+Offline-reason\s+last-off-time\s+last-on-time\s*$/i.test(l.trim()));
+  if (h < 0) throw new ParseError(`${what}: cabeçalho da tabela não encontrado.`);
+  const entries: OnuStateEntry[] = [];
+  for (const line of lines.slice(h + 1)) {
+    const m = /^(\d+)\s+(\S(?:.*?\S)?)\s{2,}(\d[\d\s-]*?\d\s+\d[\d\s:]*?\d)\s{2,}(\d[\d\s-]*?\d\s+\d[\d\s:]*?\d)\s*$/.exec(line.trim());
+    if (!m) throw new ParseError(`${what}: linha fora do formato da tabela.`);
+    const no = Number(m[1]);
+    if (no !== entries.length + 1) throw new ParseError(`${what}: numeração das linhas fora de ordem; resposta incompleta.`);
+    const text = (m[2] as string).replace(/\s+/g, " ");
+    if (!/^[A-Za-z][A-Za-z -]*$/.test(text)) throw new ParseError(`${what}: motivo fora do formato esperado.`);
+    const reason = /^no data$/i.test(text) ? null : text;
+    const lastOffTime = oltClock(m[3] as string, what);
+    if (reason !== null && lastOffTime === null) throw new ParseError(`${what}: queda sem horário.`);
+    if (reason === null && lastOffTime !== null) throw new ParseError(`${what}: horário de queda sem motivo.`);
+    entries.push({ no, reason, lastOffTime, lastOnTime: oltClock(m[4] as string, what) });
+  }
+  if (entries.length === 0) throw new ParseError(`${what}: tabela sem linhas; resposta incompleta.`);
+  return entries;
 }
 
 // ---- Leituras ----

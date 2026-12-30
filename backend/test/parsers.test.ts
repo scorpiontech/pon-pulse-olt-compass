@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { An6001Driver, commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
+import { An6001Driver, commands, parseAuthorization, parseCardInfo, parseDiscovery, parseOnuState, parseOpticalInfo, parseVersion, parseWhitelist } from "../src/driver/an6001.js";
 import { ParseError, ValidationError } from "../src/driver/errors.js";
 import { redactSecrets, renderCommands, renderPattern, type TemplateVars } from "../src/driver/templates.js";
 
@@ -412,6 +412,7 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   ],
   [/^show-discovery\.(\d+)/, (t, f) => parseDiscovery(t, { frame: 1, slot: Number((/\.(\d+)/.exec(f) as RegExpExecArray)[1]), pon: 1 }, false)],
   [/^show-onu-optical-info/, (t) => parseOpticalInfo(t)],
+  [/^show-onu-state/, (t) => parseOnuState(t)],
   [/^show-authorization\.(\d+)-(\d+)/, (t, f) => {
     const m = /\.(\d+)-(\d+)/.exec(f)!;
     return parseAuthorization(t, { frame: 1, slot: Number(m[1]), pon: Number(m[2]) });
@@ -423,6 +424,33 @@ const PARSERS: [RegExp, (text: string, file: string) => unknown][] = [
   // Sem interpretador: a conferência é o texto esperado do exemplo de configuração, PON a PON.
   [/^show-port-authentication-mode/, (t) => Array.from({ length: 16 }, (_, i) => renderPattern(AUTH_MODE_EXPECT, { frame: 1, slot: 1, pon: i + 1, onu: 1, serial: "SYNT00000001", model: "MODELO" }).test(t))],
 ];
+describe("histórico de quedas da ONU (show onu state, capturas de 2026-12-30)", () => {
+  const state = (k: string) => parseOnuState(real(`show-onu-state.1-1-2.2026-12-30${k}.txt`));
+
+  it("ONU online: a linha 1 não tem motivo e traz só a hora em que voltou", () => {
+    expect(state("d")[0]).toEqual({ no: 1, reason: null, lastOffTime: null, lastOnTime: "2012-01-19 13:50:46" });
+  });
+
+  it("ONU fora: a linha 1 traz o motivo que a OLT registrou, sem traduzir", () => {
+    expect(state("b")[0]).toMatchObject({ reason: "Onu loss", lastOffTime: "2012-01-19 13:47:17" });
+    expect(state("c")[0]).toMatchObject({ reason: "Onu inactive", lastOffTime: "2012-01-19 13:49:04" });
+  });
+
+  it("resposta sem tabela, cortada ou com data ilegível é erro, nunca histórico vazio", () => {
+    const t = real("show-onu-state.1-1-2.2026-12-30c.txt");
+    expect(() => parseOnuState("")).toThrow(ParseError);
+    expect(() => parseOnuState(t.split("\n")[0] as string)).toThrow(/incompleta/);
+    expect(() => parseOnuState(t.replace(/^2 .*\n/m, ""))).toThrow(/fora de ordem/);
+    expect(() => parseOnuState(t.replace("13:49:4 ", "13:xx:4 "))).toThrow(ParseError);
+    expect(() => parseOnuState(t.replace("Onu inactive       2012-1 -19 13:49:4 ", "Onu inactive       0   -0 -0  0 :0 :0"))).toThrow(/sem horário/);
+  });
+
+  it("comando aceita só endereço validado", () => {
+    expect(commands.onuState(PON1, 2)).toBe("show onu state 1/1/1 2");
+    expect(() => commands.onuState(PON1, 129)).toThrow(ValidationError);
+  });
+});
+
 const realFiles = existsSync(dir("real")) ? readdirSync(dir("real")).filter((f) => f.endsWith(".txt")) : [];
 
 describe.skipIf(realFiles.length === 0)("driver AN6001-G16 — capturas reais", () => {

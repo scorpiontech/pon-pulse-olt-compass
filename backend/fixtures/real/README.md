@@ -12,6 +12,7 @@ Convenção, lida automaticamente por `test/parsers.test.ts`:
 | `show-whitelist-phy-id.<slot>-<pon>*.txt` | `parseWhitelist` |
 | `show-discovery.<slot>*.txt` | `parseDiscovery` (PON 1) |
 | `show-onu-optical-info*.txt` | `parseOpticalInfo` |
+| `show-onu-state.<slot>-<pon>-<onu>*.txt` | `parseOnuState` |
 | `show-onu-running-config*.txt` | texto esperado de `OLT_READ_SERVICE_EXPECT` (Bridge): `true` só na ONU bridge |
 | `show-onu-wan-service.<slot>-<pon>-<onu>*.txt` | texto esperado de `OLT_READ_SERVICE_ROUTER_EXPECT`, junto com a `show-onu-running-config` da mesma ONU e data |
 | `show-port-authentication-mode*.txt` | texto esperado de `OLT_READ_AUTH_MODE_EXPECT` em `deploy/env/worker.rp1300-ib.env.example`, PON a PON |
@@ -38,3 +39,10 @@ autorizada como `HG6145E`, com IPv4 e IPv6 na WAN e os dois rádios ligados), co
 usuário e senhas. O operador usou um nome de rede em cada banda; o painel envia um só. A captura
 de 2026-12-22 (IPv6 desligado, 5 GHz recusado) deixou de ser aprovada pelo texto esperado, que
 agora exige o IPv6 ligado.
+
+As quatro `show-onu-state.1-1-2.2026-12-30` (a–d) foram transcritas do terminal do operador, na
+bancada com a 5506-01-A1: (a) depois da primeira retirada da fibra, (b) com a fibra fora de novo,
+(c) fora depois do teste da fonte e (d) de volta online. A fibra retirada aparece como
+`Onu loss`. O `Onu inactive` veio depois do teste de desligar a fonte, uma única vez: ainda não
+está comprovado que seja o motivo de toda queda de energia, nem que a OLT use outro texto para
+dying gasp. O relógio da OLT estava em 2012.

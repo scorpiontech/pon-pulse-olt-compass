@@ -117,3 +117,11 @@
 - [x] Painel adaptado a celular e tablet: menu lateral recolhível, listas em cartões (ONUs, descobertas, alarmes, operações), filtros e formulários em coluna.
 - [x] Testes do painel e da API/worker com PostgreSQL, conferência no navegador em 375, 608, 820 e 1280 px, pacote 0.9.0 e roteiro da VM.
 - [ ] Aplicar a 0.9.0 na VM e criar uma conta para cada técnico (depende da VM do usuário).
+
+## Alarmes de ONU: LOS e queda de energia
+
+- [x] Syslog da OLT chegando na VM (`172.17.17.14:5514`); só traz comandos da CLI, nenhum alarme de ONU.
+- [x] Fonte do motivo da queda encontrada: `show onu state <frame>/<slot>/<pon> <onu>`; leitor e capturas reais de 2026-12-30 nos testes.
+- [ ] Confirmar na bancada qual motivo a OLT grava ao desligar a fonte (visto `Onu inactive` uma vez) — aguarda repetição do teste.
+- [ ] Abrir e normalizar o alarme da ONU a partir do motivo lido quando ela cai e volta, atrás de uma chave própria no coletor.
+- [ ] Não gravar em `alarm_raw_events` as linhas de comandos da CLI que a OLT manda pelo syslog (podem trazer senhas de PPPoE/Wi-Fi).
